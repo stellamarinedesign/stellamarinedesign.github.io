@@ -12,6 +12,10 @@
 <link rel="stylesheet" href="/css/style.css">
 <link rel="stylesheet" href="/css/themes.css">
 <link rel="stylesheet" href="/css/hub.css">
+<style>
+  /* In a panel over the hub's front page (a card's button), the app leaves out its own header: the panel has one. */
+  [data-hub-panel] .hd, [data-hub-panel] .mode-note { display: none; }
+</style>
 </head>
 <body>
 <!--
@@ -87,7 +91,23 @@ if (HUB_CONFIG.apiKey || !project) {
 
   const email = own.session();
   $('who').textContent = email ?? '';
-  if (r.state === 'in' || r.state === 'legacy') {
+  // A JOB, opened from a card's button (?job=import, print or email): the page
+  // says what it stands for, and finishing it tells the hub (Hub.done), which
+  // closes the panel. Opened in a tab of its own, it goes back to the hub.
+  const job = new URLSearchParams(location.search).get('job');
+  const JOBS = {
+    import: ['Import', 'The board would ask for the ERP file here and show what changes, as it does now.', 'Save import', 'Board imported: 3 jobs added, 1 changed.'],
+    print: ['Print board', 'The board would show its A4 sheet here and open the print dialog.', 'Print', 'Board sent to the printer.'],
+    email: ['Email order', 'Material ordering would open this order with its email ready to send.', 'Send email', 'Order emailed to the supplier.'],
+  };
+  if ((r.state === 'in' || r.state === 'legacy') && JOBS[job]) {
+    const [heading, what, go, said] = JOBS[job];
+    view.append(
+      el('div', { class: 'page-head' }, el('h1', { class: 'h1' }, `${heading}${job === 'email' ? `, order ${new URLSearchParams(location.search).get('order') ?? ''}` : ''}`)),
+      el('p', { class: 'lede' }, `${what} ${Hub.inPanel() ? 'This is the stand-in, open in a panel over the hub.' : 'This is the stand-in, open in its own tab.'}`),
+      el('div', { class: 'actions', style: 'margin-top: 16px' },
+        el('button', { class: 'btn primary', type: 'button', onclick: () => { if (!Hub.done({ say: said })) location.href = '/'; } }, go)));               // CONTRACT
+  } else if (r.state === 'in' || r.state === 'legacy') {
     const model = project.access.fixed ? null : project.access;
     const role = model ? roleOf(model, world.apps[pid].access, email) : null;
     const reload = () => location.reload();

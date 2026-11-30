@@ -15,12 +15,13 @@ import { Hub } from '../core/v1/hub.js';
 import { el, icon, menu, toast } from './ui.js';
 import { HUB_NAME } from './registry.js';
 import { makeBackend } from './backend.js';
+import { reasonOf } from './errors.js';
 
 const $ = (id) => document.getElementById(id);
 const THEME_KEY = 'stella.hub.theme';
 const SHELL_KEY = 'stella.hub.shell';
 
-const state = { me: null, backend: null, impl: null };
+const state = { me: null, backend: null, impl: null, fresh: false };
 // Counts the pages asked for. A page that loads slower than the next one asked
 // for must not draw over it (Accounts reads every joined app's lists, and took
 // long enough on 27 Nov to draw itself over Home): each render is told whether
@@ -50,13 +51,31 @@ function setTheme(name) {
 }
 
 /** Something stopped the page before it could draw: say what, and offer the one thing that helps. */
-function problem(heading, detail) {
+function problem(heading, detail, reason = '') {
   const view = $('view');
   view.textContent = '';
   view.append(el('div', { class: 'state-msg', role: 'alert' },
     el('h1', { class: 'h1' }, heading),
     el('p', {}, detail),
+    reason ? el('p', { class: 'reason' }, `For the admin: ${reason}. Version ${VERSION}.`) : null,
     el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Reload')));
+}
+
+/**
+ * Was the hub opened afresh: its icon tapped, its address typed or bookmarked?
+ * Only then does a chosen start page open by itself (views/launcher.js). Not
+ * when somebody came back to it from an app (the switcher's "The hub", a
+ * link), reloaded it, or went back to it, and never for ?stay. Read before the
+ * address is tidied below.
+ */
+function openedAfresh(params) {
+  if (params.has('stay')) return false;
+  if (location.hash.replace(/^#\/?/, '') !== '') return false;
+  let how = 'navigate';
+  try { how = performance.getEntriesByType('navigation')[0]?.type ?? 'navigate'; } catch { /* an old browser: as a fresh open */ }
+  if (how !== 'navigate') return false;
+  if (params.get('from') === 'icon') return true;
+  try { return new URL(document.referrer).origin !== location.origin; } catch { return true; }   // no referrer at all
 }
 
 function drawChrome(current) {
@@ -126,7 +145,8 @@ async function route() {
   const view = $('view');
   try {
     const mod = await import(v.module);
-    await mod.render(view, { me: state.me, backend: state.backend, impl: state.impl, redraw: route, toast, stale });
+    await mod.render(view, { me: state.me, backend: state.backend, impl: state.impl, redraw: route, toast, stale, fresh: state.fresh });
+    state.fresh = false;                 // a start page opens once, on the page's first drawing
   } catch (e) {
     console.error(e);
     if (!stale()) problem('This page did not load', e?.message ?? String(e));
@@ -135,6 +155,9 @@ async function route() {
 
 async function boot() {
   console.info(`${HUB_NAME} ${VERSION} · core ${Hub.version}`);
+  // The hub's own page inside a panel over itself (an app's logo, say, led
+  // back here): the panel is simply closed instead (js/panel.js).
+  if (Hub.inPanel()) { Hub.done(); return; }
   // Inside the hub's own home-screen icon every app shares this storage, so
   // the switcher may be shown there (see core/v1/hub.js, inAppIcon). Being
   // standalone is not enough to know it: from inside ANOTHER app's icon the hub
@@ -145,6 +168,7 @@ async function boot() {
   // Its start address also carries ?from=icon (manifest.json), for systems that
   // honour it; on Pete's iPad (iOS 18.7) that alone did not mark the icon.
   const params = new URLSearchParams(location.search);
+  state.fresh = openedAfresh(params);
   const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   if (params.get('from') === 'icon' || (standalone && !document.referrer)) store.set(SHELL_KEY, '1');
   if (params.has('from')) {
@@ -160,7 +184,7 @@ async function boot() {
     state.backend = await makeBackend(state.impl);
   } catch (e) {
     console.error(e);
-    problem('The hub could not start', 'Check the connection. If it keeps happening, the hub may be mid-update: try again in ten minutes.');
+    problem('The hub could not start', 'Check the connection. If it keeps happening, the hub may be mid-update: try again in ten minutes.', reasonOf(e));
     return;
   }
   if (!state.me) { location.reload(); return; }

@@ -340,3 +340,99 @@ a.line:hover { background: var(--bg); }
 .t-face[data-room="1"] { min-height: 92px; }
 .t-face[data-room="2"] { min-height: 149px; }
 .t-face[data-room="3"] { min-height: 206px; }
+.t-face[data-room="4"] { min-height: 263px; }
+.t-face[data-room="5"] { min-height: 320px; }
+.t-face[data-room="6"] { min-height: 377px; }
+/* Read again (a panel has closed): the card drawn stays, faded, until the new
+   one replaces it. The fade waits 150ms so a quick read does not flicker. */
+.t-face.is-reading { opacity: .55; transition: opacity var(--dur-fast) var(--ease-out) 150ms; }
+
+/* A card's buttons (js/cards.js, `actions`): shortcuts into the app, outlined,
+   so a tile never holds a second red button. */
+.t-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+/* ── A card's chart (js/chart.js) ─────────────────────────────────── */
+/* One colour for the data, the family's blue (checked against both tiles'
+   surfaces for contrast and lightness); text never wears it. */
+:root { --chart: var(--blue); }
+.chart { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--bg2); }
+.c-head { display: flex; align-items: baseline; gap: var(--sp-3); min-height: 20px; margin-bottom: var(--sp-2); }
+.c-title { flex: 1; min-width: 0; font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--label-spacing); text-transform: uppercase;
+           color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-fig { color: var(--text2); font-size: var(--fs-sm); white-space: nowrap; }
+.c-fig b { color: var(--text); font-weight: 600; }
+.c-of { color: var(--text3); }
+/* The plot answers a pointer, a tap and the arrow keys (it sits above the tile's link). */
+.c-plot { position: relative; height: 72px; border-bottom: 1px solid var(--border); touch-action: pan-y; }
+.tile .c-plot { pointer-events: auto; }
+.c-plot:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 2px; }
+.c-plot i { display: block; }
+/* Columns: 24px wide at most, square at the baseline, rounded at the top. The
+   16px above the tallest is room for its number. */
+.c-bars .c-plot { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 2px; align-items: end; padding-top: 16px; }
+.c-col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; min-width: 0; }
+.c-bar { flex-shrink: 0; width: min(24px, 100%); border-radius: 4px 4px 0 0; background: var(--chart); }
+.c-col.is-on .c-bar { filter: brightness(1.22); }
+.c-val { flex-shrink: 0; margin-bottom: 2px; font-size: var(--fs-micro); line-height: 14px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.c-axis { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 2px; margin-top: 4px;
+          font-size: var(--fs-micro); line-height: 14px; color: var(--text3); text-align: center; font-variant-numeric: tabular-nums; }
+.c-axis span { overflow: hidden; white-space: nowrap; }
+.c-axis .is-now { color: var(--text); font-weight: 600; }
+/* A line: 2px, over a faint wash, its marked point a dot ringed in the tile's colour. */
+.c-line .c-plot { height: 64px; }
+.c-in { position: absolute; inset: 8px 6px 0; }
+.c-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.c-area { fill: var(--chart); opacity: .1; stroke: none; }
+.c-path { fill: none; stroke: var(--chart); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+.c-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--chart); box-shadow: 0 0 0 2px var(--surface); }
+.c-cross { position: absolute; top: -8px; bottom: 0; width: 1px; margin-left: -.5px; background: var(--border2); }
+.c-line .c-axis { position: relative; display: block; height: 14px; margin: 4px 6px 0; }
+.c-line .c-axis span { position: absolute; top: 0; transform: translateX(-50%); }
+.c-line .c-axis span:first-child { transform: none; }
+.c-line .c-axis span:last-child { transform: translateX(-100%); }
+/* A meter: its track a pale step of the same blue, so the whole bar reads as one thing. */
+.c-meter .c-head { margin-bottom: 10px; }
+.c-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--chart) 24%, var(--surface)); overflow: hidden; }
+.c-fill { display: block; height: 100%; border-radius: inherit; background: var(--chart); }
+
+/* ── Where the hub opens (#/edit) ─────────────────────────────────── */
+.start-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-4); padding: 12px 14px;
+             border-radius: var(--radius-lg); background: var(--bg); border: 1px solid var(--border); }
+.start-row label { font-weight: 600; }
+.start-row .sel { min-width: 220px; }
+.start-note { color: var(--text2); font-size: var(--fs-sm); }
+.start-hint { flex-basis: 100%; color: var(--text3); font-size: var(--fs-sm); text-wrap: pretty; }
+
+/* ── A card's job, over the front page (js/panel.js) ──────────────── */
+/* The app's own page in a frame, nearly the whole window on a desk, all of it
+   on a phone or an iPad. Under it nothing scrolls or takes a press. */
+.pn-open { overflow: hidden; }
+.pn-scrim { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: center; padding: var(--sp-5); background: var(--scrim);
+            animation: fade var(--dur) var(--ease-out); }
+.pn { display: flex; flex-direction: column; width: min(1400px, 100%); background: var(--panel-bg); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); overflow: hidden; animation: rise var(--dur-panel) var(--ease-out); }
+.pn-head { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+.pn-ico { color: var(--text2); flex-shrink: 0; }
+.pn-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0;
+            font-family: var(--font-head); font-weight: 700; font-size: var(--fs-md); line-height: 1.3; }
+.pn-job { font-family: var(--font); font-weight: 400; font-size: var(--fs-sm); color: var(--text3); }
+.pn-body { position: relative; flex: 1; min-height: 0; background: var(--ground); }
+.pn-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text3); }
+.pn-frame { position: relative; display: block; width: 100%; height: 100%; border: 0; opacity: 0; }
+.pn.is-loaded .pn-frame { opacity: 1; }
+.pn.is-loaded .pn-wait { visibility: hidden; }
+@media (max-width: 699px), (pointer: coarse) {
+  .pn-scrim { padding: 0; }
+  .pn { width: 100%; border: 0; border-radius: 0; padding-top: env(safe-area-inset-top); }
+  .pn-head { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  /* A page in a frame is told no safe areas of its own: the panel keeps it clear of the home indicator. */
+  .pn-body { padding-bottom: env(safe-area-inset-bottom); }
+}
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pn, .pn-scrim { animation: none; }
+  .t-face.is-reading { transition: none; }
+}
+
+/* What went wrong, for the admin, under a "could not start". */
+.state-msg .reason { color: var(--text3); font-size: var(--fs-sm); overflow-wrap: anywhere; }

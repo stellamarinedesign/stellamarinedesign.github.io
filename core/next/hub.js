@@ -10,6 +10,8 @@
 //   });
 //   Hub.switcher(document.getElementById('hubSlot'), { current: firebaseConfig.projectId });
 //   await Hub.confirmPassword(typed)     // true or false: an app's own unlock, never a sign-in
+//   Hub.inPanel()                        // open over the hub's front page, for one job?
+//   Hub.done({ say: 'Board imported' })  // that job is done: the hub closes the panel
 //
 // THIS FILE IS A CONTRACT. Every app depends on it, and an iPad can keep a
 // page alive for days, so an old copy of it will meet new data. Add to it;
@@ -45,7 +47,7 @@
 //                (typing their old password for the app once) did not take
 //   unreachable  the hub could not be reached; `legacy` was called if given
 
-const BUILD = '2026-11-27.9';
+const BUILD = '2026-11-30.1';
 const CHANNEL = 'next';
 const NOTE = 'stella.hub.session';
 const CHANNEL_KEY = 'stella.hub.channel';
@@ -246,11 +248,15 @@ export function makeHub(env) {
     return standalone && env.get(SHELL_KEY) !== '1';
   }
 
+  /** Open in a panel over the hub's front page (its frame is marked: js/panel.js)? */
+  const inPanel = () => env.inPanel?.() === true;
+
   function drawSwitcher(s) {
     const d = env.doc?.();
     if (!d || !s.slot) return;
     const n = note();
-    const show = n.kind === 'user' && Object.keys(n.apps).length >= 2 && !inAppIcon();
+    // Not in a panel either: it is open for one job, and switching app inside it would lose the way back.
+    const show = n.kind === 'user' && Object.keys(n.apps).length >= 2 && !inAppIcon() && !inPanel();
     s.slot.textContent = '';
     if (!show) return;
     if (!d.getElementById('shub-sw-css')) {
@@ -332,6 +338,23 @@ export function makeHub(env) {
      */
     async confirmPassword(password) { return (await impl()).confirmPassword(String(password ?? '')); },
     async noAccess(title) { return (await impl()).card('none', { title: String(title ?? 'this app') }); },
+    /**
+     * Is this page open in a panel over the hub's front page, for one job (a
+     * card's button: an import, a print, an email)? The switcher is not drawn
+     * there, and `<html data-hub-panel>` is set, so the app's own CSS may
+     * leave out its header. Added 30 Nov.
+     */
+    inPanel,
+    /**
+     * The job the panel was opened for is done: the hub closes the panel,
+     * shows `say` (80 characters at most) and reads the app's card again.
+     * Outside a panel it does nothing and returns false, so an app may call it
+     * either way. Added 30 Nov.
+     */
+    done(o = {}) {
+      if (!inPanel()) return false;
+      return env.panelDone?.({ say: String(o?.say ?? '').trim().slice(0, 80) }) === true;
+    },
     /** For the hub page and the tests: the implementation, loaded. */
     _impl: impl,
     _note: note,
@@ -356,8 +379,18 @@ function browserEnv() {
     doc: () => (inBrowser ? document : null),
     standalone: () => inBrowser && (navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches === true),
     loadImpl: () => import(new URL(`./hub-impl.js?v=${BUILD}`, import.meta.url).href).then((m) => m.createImpl()),
+    inPanel: () => framedByHub(),
+    panelDone: (d) => {
+      try { window.parent.postMessage({ stellaHub: 'done', say: d.say }, window.location.origin); return true; } catch { return false; }
+    },
   };
 }
+
+/** Is this page in the hub's panel? Its frame says so; a frame from another site is never asked. */
+function framedByHub() {
+  try { return inBrowser && window.frameElement?.hasAttribute('data-hub-panel') === true; } catch { return false; }
+}
+if (framedByHub()) document.documentElement.setAttribute('data-hub-panel', '');
 
 // A device can be switched to the trial copy (core/next) to try a change
 // before every app gets it: localStorage `stella.hub.channel` = 'next'.

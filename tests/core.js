@@ -444,4 +444,29 @@ export async function coreTests({ test, expect, ok, setGroup }) {
     env.fireStorage();
     expect(slot.children.length, 0);
   });
+
+  // -------------------------------------------------------------------------
+  setGroup('a page in the hub\'s panel');
+  await test('outside a panel: not in one, and done() does nothing', () => {
+    const env = setupEnv({ note: userNote({ apps: { a: 'manager', b: 'floor' } }), impl: fakeImpl() });
+    const sent = [];
+    env.panelDone = (d) => { sent.push(d); return true; };
+    const hub = makeHub(env);
+    expect([hub.inPanel(), hub.done({ say: 'x' }), sent.length], [false, false, 0]);
+  });
+  await test('in a panel: no switcher, and done() tells the hub what was done', () => {
+    const env = setupEnv({ note: userNote({ apps: { a: 'manager', b: 'floor' } }), impl: fakeImpl() });
+    const sent = [];
+    env.inPanel = () => true;
+    env.panelDone = (d) => { sent.push(d); return true; };
+    const hub = makeHub(env);
+    const slot = slotOf(env);
+    hub.switcher(slot);
+    expect(slot.children.length, 0, 'switching app inside a panel would lose the way back');
+    expect(hub.inPanel(), true);
+    expect(hub.done({ say: `  Board imported ${'x'.repeat(100)}` }), true);
+    expect(sent[0].say.length, 80);
+    expect(hub.done(), true);
+    expect(sent[1], { say: '' });
+  });
 }

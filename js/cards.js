@@ -14,8 +14,33 @@
 //       empty: 'No orders waiting.',      // optional: said when items is empty
 //       cleared: true,                    // optional: nothing waiting is GOOD NEWS: the
 //                                         //   empty words under a green tick (27 Nov)
+//       actions: [{ label, href, panel }],  // optional: up to two buttons (30 Nov)
+//       chart: { kind, ... },             // optional: one small chart (30 Nov)
 //     };
 //   }
+//
+// A LINE may open in the panel too (`panel: true` beside its `href`): an order
+// opened at its email step, emailed, and the panel gone again.
+//
+// BUTTONS (`actions`) are shortcuts into the app, never the job itself:
+//   { label: 'Import', href: '/Production-Scheduling/?do=import', panel: true }
+// `label` says what happens (24 characters at most). `href` is a page of the
+// app, opened at the job. `panel: true` opens it in a panel over the front
+// page (js/panel.js): the app's page, whole, for that one job. When the app
+// says it is done (Hub.done() in core/v1/hub.js), or the person closes it,
+// the panel goes and this card is read again. Without `panel` the button
+// simply opens the page.
+//
+// A CHART (`chart`) is numbers, never a picture: the hub draws it (js/chart.js),
+// the same way for every app, in both themes. Three kinds:
+//   { kind: 'bars',  title: 'Orders this week', unit: 'orders',
+//     bars: [{ label: 'Mon', value: 3 }, ... { label: 'Fri', value: 1, now: true }] }   2 to 14 bars
+//   { kind: 'line',  title: 'Jobs due by week', unit: 'jobs',
+//     points: [{ label: '7 Dec', value: 12 }, ...] }                                   2 to 26 points
+//   { kind: 'meter', title: 'Done this week', unit: 'jobs', value: 18, total: 25 }
+// Counts, so nothing below zero. `now` marks today, or this week: its value is
+// written beside the chart's title. A chart should answer a question someone
+// asks ("are we behind this week?"), not decorate the tile.
 //
 // `db` and `fs` are Firestore Lite (js/firebase.js): fs.getDoc, fs.getDocs,
 // fs.query, fs.where, fs.limit and so on. A card returns DATA ONLY, never
@@ -41,37 +66,94 @@ export function sitePath(href) {
   return /^\/(?!\/)[^\s\\]*$/.test(s) ? s : null;
 }
 
+const MAX_ACTIONS = 2;
+const MAX_VALUE = 1e9;
+
+/** Buttons a card asked for: a label and a page on this site each, two at most. */
+export function normaliseActions(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((a) => a && typeof a === 'object' && text(a.label, 24) && sitePath(a.href))
+    .slice(0, MAX_ACTIONS)
+    .map((a) => ({ label: text(a.label, 24), href: sitePath(a.href), panel: a.panel === true }));
+}
+
+const amount = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, MAX_VALUE) : null);
+
+/** A run of values (bars, or a line's points): labels and counts, one marked `now` at most. null if fewer than two. */
+function run(raw, max, labelMax) {
+  if (!Array.isArray(raw)) return null;
+  let marked = false;
+  const out = [];
+  for (const p of raw) {
+    if (out.length === max) break;
+    if (!p || typeof p !== 'object' || amount(p.value) === null) continue;
+    const now = p.now === true && !marked;
+    if (now) marked = true;
+    out.push({ label: text(p.label, labelMax), value: amount(p.value), now });
+  }
+  return out.length >= 2 ? out : null;
+}
+
+/** The chart a card asked for, made safe to draw. null if there is none or it cannot be drawn. */
+export function normaliseChart(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const head = { title: text(raw.title, 40), unit: text(raw.unit, 16) };
+  if (raw.kind === 'bars') { const bars = run(raw.bars, 14, 8); return bars ? { kind: 'bars', ...head, bars } : null; }
+  if (raw.kind === 'line') { const points = run(raw.points, 26, 12); return points ? { kind: 'line', ...head, points } : null; }
+  if (raw.kind === 'meter') {
+    const value = amount(raw.value);
+    const total = amount(raw.total);
+    return value !== null && total ? { kind: 'meter', ...head, value, total } : null;
+  }
+  return null;
+}
+
 /** What a card returned, made safe to draw: strings trimmed, three lines at most, links kept on this site. */
 export function normaliseCard(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const items = (Array.isArray(raw.items) ? raw.items : [])
     .filter((i) => i && typeof i === 'object' && text(i.title, 120))
     .slice(0, MAX_ITEMS)
-    .map((i) => ({ title: text(i.title, 120), sub: text(i.sub, 120), when: text(i.when, 24), href: sitePath(i.href), late: i.late === true }));
+    .map((i) => {
+      const href = sitePath(i.href);
+      return { title: text(i.title, 120), sub: text(i.sub, 120), when: text(i.when, 24), href, late: i.late === true, panel: i.panel === true && Boolean(href) };
+    });
   const count = Number.isFinite(raw.count) && raw.count > 0 ? Math.min(Math.floor(raw.count), 999) : null;
-  return { title: text(raw.title, 40), count, items, href: sitePath(raw.href), empty: text(raw.empty, 80), cleared: raw.cleared === true };
+  return {
+    title: text(raw.title, 40), count, items, href: sitePath(raw.href), empty: text(raw.empty, 80), cleared: raw.cleared === true,
+    actions: normaliseActions(raw.actions), chart: normaliseChart(raw.chart),
+  };
 }
 
-// HOW MUCH ROOM A CARD TOOK LAST TIME, so this time its tile starts that size:
-// its number of lines, 0 for "nothing waiting", -1 for no card at all. Kept by
-// this browser, per person (views/launcher.js); a convenience and never more.
+// HOW MUCH ROOM A CARD TOOK LAST TIME, so this time its tile starts that size,
+// counted in lines: its lines, 0 for "nothing waiting", -1 for no card at all,
+// with a chart and a row of buttons counted as the lines they are about as
+// tall as. Kept by this browser, per person (views/launcher.js); a
+// convenience and never more.
 export const NO_CARD = -1;
 // A cleared card (its `cleared`, with nothing waiting) stands as tall as two lines.
 const CLEARED_ROOM = 2;
+// A bar or line chart is about two lines tall; a meter, and a row of buttons, one each.
+const CHART_ROOM = { bars: 2, line: 2, meter: 1 };
+const ACTIONS_ROOM = 1;
+export const MAX_ROOM = MAX_ITEMS + 2 + ACTIONS_ROOM;
 
 /** What to remember of a load. null: it failed, so what was remembered stands. */
 export function roomOf(got) {
   if (got.state === 'none') return NO_CARD;
   if (got.state === 'link') return 0;                  // one quiet line, as "nothing waiting"
   if (got.state !== 'ready') return null;
-  return got.card.items.length || (got.card.cleared ? CLEARED_ROOM : 0);
+  const { card } = got;
+  return (card.items.length || (card.cleared ? CLEARED_ROOM : 0))
+    + (card.chart ? CHART_ROOM[card.chart.kind] : 0)
+    + (card.actions?.length ? ACTIONS_ROOM : 0);
 }
 
 /** What was kept, made safe to use. */
 export function tidyRooms(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (const [pid, n] of Object.entries(raw).slice(0, 40)) if (Number.isInteger(n) && n >= NO_CARD && n <= MAX_ITEMS) out[pid] = n;
+  for (const [pid, n] of Object.entries(raw).slice(0, 40)) if (Number.isInteger(n) && n >= NO_CARD && n <= MAX_ROOM) out[pid] = n;
   return out;
 }
 

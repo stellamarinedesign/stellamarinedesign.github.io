@@ -70,3 +70,15 @@ export function friendly(e) {
   if (e instanceof HubError && e.message && e.message !== e.kind) return e.message;
   return SENTENCE[kind] ?? (e?.message ? String(e.message) : 'Something went wrong.');
 }
+
+/**
+ * What went wrong, in a few words for the admin: the error's code and its own
+ * message. Shown small under a "could not start" explanation, so a photo of a
+ * screen that failed on a floor iPad says which step it was (an iPad on iOS 18
+ * could not start the hub, 29 Nov, and nothing on its screen said why).
+ */
+export function reasonOf(e) {
+  const code = String(e?.code ?? e?.name ?? '').trim();
+  const said = String(e?.message ?? (typeof e === 'string' ? e : '')).trim();
+  return [code, said].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 160);
+}

@@ -113,11 +113,11 @@ async function realBackend(impl) {
   };
 
   /** The signed-in person's own session in one app's project, opened with their own key. */
-  async function mine(pid) {
+  async function mine(pid, keyRead = null) {
     const a = await projectApp(pid, 'me');
     const au = fa.getAuth(a);
     if (!au.currentUser || tidyEmail(au.currentUser.email) !== me().email) {
-      const k = await hub.getKey(me().uid, pid);
+      const k = await (keyRead ?? hub.getKey(me().uid, pid));
       if (!k) throw new HubError('not-linked', 'You are not linked to that app yourself.');
       let last = null;
       let ok = false;
@@ -190,10 +190,18 @@ async function realBackend(impl) {
     joined: () => Object.fromEntries(Object.entries(PROJECTS).map(([pid, p]) => [pid, Boolean(p.joined)])),
     hasCard: (pid) => Boolean(PROJECTS[pid]?.card),
     // The app's own card module, handed a read handle for its project as this person.
+    // Everything a card needs is asked for at once (30 Nov: material
+    // ordering's took twice as long as its own page, each step waiting on the
+    // last): whether this person is linked there, the card's own code, the
+    // app's Firebase with its App Check (reCAPTCHA, the slow part) and their
+    // key. Only the sign-in waits, until all of them are in, so a login that
+    // is not linked is never signed in with a key the app would refuse.
     card: async (pid, ctx) => {
-      if (!(await linkedTo(pid))) throw new HubError('not-linked', 'Not linked to that app yet.');
-      const mod = await import(PROJECTS[pid].card);
-      const { db } = await mine(pid);
+      const keyRead = hub.getKey(me().uid, pid);
+      keyRead.catch(() => { /* read again by mine() if it is needed */ });
+      const [linked, mod] = await Promise.all([linkedTo(pid), import(PROJECTS[pid].card), projectApp(pid, 'me')]);
+      if (!linked) throw new HubError('not-linked', 'Not linked to that app yet.');
+      const { db } = await mine(pid, keyRead.catch(() => hub.getKey(me().uid, pid)));
       return mod.card({ db, fs, ...ctx });
     },
   };

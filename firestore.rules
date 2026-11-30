@@ -10,7 +10,7 @@ rules_version = '2';
 //   config/access            { masters: [uid, ...] }
 //   directory/{uid}          a person. Being here is what makes a hub member.
 //   keys/{uid}/p/{projectId} that person's key for one app's project
-//   self/{uid}               what a person keeps about themselves (tiles)
+//   self/{uid}               what a person keeps about themselves (tiles, where the hub opens)
 //   activity/{id}            who changed which account, append-only
 //
 // EVERYTHING IS KEYED BY UID, never by address. Sign-up is on in this project
@@ -102,8 +102,10 @@ service cloud.firestore {
     // `linked` only tells a master's Accounts screen to check that link.
     // New settings (a tile's size, say) need their name added here first.
     function selfOk(d) {
-      return d.keys().hasOnly(['tiles', 'linked', 'at'])
+      return d.keys().hasOnly(['tiles', 'linked', 'at', 'start'])
         && d.get('at', '') is string
+        // Where the hub opens for them: an app's id, or '' for the front page (30 Nov).
+        && d.get('start', '') is string && d.get('start', '').size() <= 64
         && d.get('tiles', {}) is map
         && d.get('tiles', {}).keys().hasOnly(['order', 'hidden'])
         && d.get('tiles', {}).get('order', []) is list && d.get('tiles', {}).get('order', []).size() <= 40

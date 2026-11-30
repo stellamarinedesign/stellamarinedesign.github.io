@@ -17,12 +17,36 @@
 // for all their devices or for this one only (js/tiles.js). The tiles still
 // do not wait: they are drawn from the copy of that choice this browser kept
 // last time, and redrawn only if it changed on another device since.
+//
+// AND CHOOSES WHERE THE HUB OPENS (#/edit too, 30 Nov): this page, or one of
+// their apps straight away. Only when the hub is opened afresh (its icon, its
+// address); coming back to it from an app shows this page. For the floor
+// iPads, which go straight into ordering.
+//
+// A CARD MAY CARRY A CHART and up to two buttons (js/cards.js). A button with
+// `panel` opens its page over this one (js/panel.js); when the panel goes,
+// the card is read again, drawn over the old one with no skeleton between.
 
 import { el, icon, working } from '../ui.js';
 import { tilesFor } from '../registry.js';
 import { loadCard, roomOf, roomFor, tidyRooms, NO_CARD } from '../cards.js';
-import { arrange, columns, effective, moved, toggled, tidyPrefs, same } from '../tiles.js';
+import { arrange, columns, effective, moved, toggled, tidyPrefs, same, HOME, tidyStart, tidyHere, startId, startTile } from '../tiles.js';
 import { friendly } from '../errors.js';
+import { drawChart } from '../chart.js';
+import { openPanel } from '../panel.js';
+
+// The start: this browser's copy of the person's own ('' for this page, null
+// when this browser has never read it), and this device's own (an id, HOME, or
+// null for "as the person's").
+const START_MINE = (uid) => `stella.hub.start.mine.${uid}`;
+const START_HERE = (uid) => `stella.hub.start.here.${uid}`;
+const starts = {
+  mine(uid) { try { const v = localStorage.getItem(START_MINE(uid)); return v === null ? null : tidyStart(v); } catch { return null; } },
+  setMine(uid, v) { try { localStorage.setItem(START_MINE(uid), tidyStart(v)); } catch { /* nothing kept */ } },
+  here(uid) { try { return tidyHere(localStorage.getItem(START_HERE(uid))); } catch { return null; } },
+  setHere(uid, v) { try { if (tidyHere(v) === null) localStorage.removeItem(START_HERE(uid)); else localStorage.setItem(START_HERE(uid), tidyHere(v)); } catch { /* nothing kept */ } },
+};
+const within = (ms, work) => Promise.race([work, new Promise((r) => setTimeout(() => r(null), ms))]);
 
 // This browser's copy of the person's choice, and this device's own choice.
 const MINE = (uid) => `stella.hub.tiles.mine.${uid}`;
@@ -57,21 +81,49 @@ const local = {
   set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(tidyPrefs(v))); } catch { /* a private window keeps nothing */ } },
 };
 
-/** The person's own choice, from the hub. null when there is none or it cannot be read. */
-async function fetchMine(backend, uid) {
-  try { return tidyPrefs((await backend.hub.getSelf(uid))?.tiles ?? null); } catch { return null; }
+/**
+ * The person's own record in the hub, read once per drawing of this page: their
+ * tiles and their start. Resolves { doc } (doc null when they have none yet),
+ * or null when it cannot be read. The start it holds is kept in this browser
+ * for next time.
+ */
+function selfReader(backend, uid) {
+  let read = null;
+  return () => (read ??= backend.hub.getSelf(uid).then((doc) => {
+    starts.setMine(uid, doc?.start);
+    return { doc: doc ?? null };
+  }, () => null));
 }
+
+/** The person's own tile choice, from what was read: null when it could not be. */
+const tilesIn = (got) => (got ? tidyPrefs(got.doc?.tiles ?? null) : null);
 
 export async function render(view, ctx) {
   const { me, backend } = ctx;
   const tiles = tilesFor(me.apps, { master: me.master, joined: backend.joined(), demo: backend.demo });
   const editing = location.hash.replace(/^#\/?/, '').split('/')[0] === 'edit';
+  const self = selfReader(backend, me.uid);
 
   // A login with one app has no use for a page of one tile. (Not in the demo,
   // where the point is to look at this page.)
   if (!editing && tiles.length === 1 && !me.master && !backend.demo && !new URLSearchParams(location.search).has('stay')) {
     location.replace(tiles[0].href);
     return;
+  }
+
+  // Opened afresh, by a person who chose to start in an app: straight there.
+  // A device that has never read the person's choice reads it first, but
+  // waits no more than a moment for it.
+  if (!editing && ctx.fresh) {
+    let mine = starts.mine(me.uid);
+    const here = starts.here(me.uid);
+    if (here === null && mine === null) {
+      const got = await within(2500, self());
+      if (ctx.stale?.()) return;
+      mine = tidyStart(got?.doc?.start);
+    }
+    const go = startTile(tiles, mine, here);
+    if (go) { location.replace(go.href); return; }
   }
 
   view.textContent = '';
@@ -88,10 +140,11 @@ export async function render(view, ctx) {
   const unsent = flag.get(UNSENT(me.uid)) && kept;
 
   if (editing) {
-    const mine = unsent ? kept : ((await fetchMine(backend, me.uid)) ?? kept ?? tidyPrefs(null));
+    const got = await self();
     if (ctx.stale?.()) return;           // another page was asked for meanwhile
+    const mine = unsent ? kept : (tilesIn(got) ?? kept ?? tidyPrefs(null));
     local.set(MINE(me.uid), mine);
-    editor(view, ctx, tiles, mine);
+    editor(view, ctx, tiles, mine, got ? tidyStart(got.doc?.start) : (starts.mine(me.uid) ?? ''));
     return;
   }
 
@@ -99,8 +152,9 @@ export async function render(view, ctx) {
   draw(kept);
   // A change made here that never reached the hub goes now; otherwise, one
   // made on another device since this browser last looked is drawn, once.
-  if (unsent) { sendMine(backend, me.uid, kept).catch(() => {}); return; }
-  fetchMine(backend, me.uid).then((mine) => {
+  if (unsent) { sendMine(backend, me.uid, kept).catch(() => {}); self(); return; }
+  self().then((got) => {
+    const mine = tilesIn(got);
     if (!mine || same(mine, kept)) return;
     local.set(MINE(me.uid), mine);
     if (!local.get(HERE(me.uid)) && location.hash.replace(/^#\/?/, '') === '') draw(mine);
@@ -131,11 +185,13 @@ phone.addEventListener('change', () => stack());
 // editing: hide and order, for all devices or this one
 // ---------------------------------------------------------------------------
 
-function editor(view, ctx, tiles, mineAtStart) {
+function editor(view, ctx, tiles, mineAtStart, startAtStart) {
   const { me, backend, toast } = ctx;
   let mine = mineAtStart;
   let here = local.get(HERE(me.uid));
   let scope = here ? 'here' : 'all';
+  let startMine = startAtStart;          // '' for this page, else an app's id
+  let startHere = starts.here(me.uid);   // null, HOME or an app's id
   // Each change goes to the hub at once, one after another, so leaving the
   // page straight after a click loses nothing.
   let sending = Promise.resolve();
@@ -175,6 +231,7 @@ function editor(view, ctx, tiles, mineAtStart) {
       el('button', { class: 'btn primary', type: 'button', onclick: async (e) => { working(e.currentTarget, 'Saving…'); await saveMine(); location.hash = '#/'; } }, 'Finish editing'));
 
     const grid = el('div', { class: 'tiles editing' });
+    const startRow = drawStart();
     arranged.forEach((t, i) => {
       const earlier = el('button', {
         class: 'ib', type: 'button', 'data-move': `${t.id}:-1`, disabled: i === 0,
@@ -196,11 +253,59 @@ function editor(view, ctx, tiles, mineAtStart) {
         el('div', { class: 't-edit' }, earlier, later, el('span', { class: 'sp' }), hide)));
     });
 
-    view.replaceChildren(el('h1', { class: 'sr-only' }, 'Edit your tiles'), bar, grid);
+    view.replaceChildren(el('h1', { class: 'sr-only' }, 'Edit your tiles'), bar, startRow, grid);
+    if (focus === 'start') { view.querySelector('#startSel')?.focus(); return; }
     if (focus) {
       const b = view.querySelector(`[data-move="${focus}"]`);
       (b && !b.disabled ? b : view.querySelector(`[data-move^="${focus.split(':')[0]}:"]:not([disabled])`))?.focus();
     }
+  }
+
+  // Where the hub opens: this page, or one of their apps. For the devices the
+  // scope above says, like the tiles; a device's own start leaves its tiles
+  // alone, and the other way round.
+  function drawStart() {
+    const title = (id) => tiles.find((t) => t.id === id)?.title;
+    const value = scope === 'here' ? startId(startMine, startHere ?? '') : (title(startMine) ? startMine : '');
+    const sel = el('select', { class: 'sel', id: 'startSel' },
+      el('option', { value: '' }, 'Show this page'),
+      tiles.map((t) => el('option', { value: t.id, selected: t.id === value }, `Open ${t.title}`)));
+    sel.addEventListener('change', () => setStart(sel.value, sel));
+    // Changing every device, on a device that has a start of its own: say so, or the change seems to do nothing here.
+    const own = scope === 'all' && startHere !== null;
+    return el('div', { class: 'start-row' },
+      el('label', { for: 'startSel' }, 'When the hub opens'),
+      sel,
+      own ? el('span', { class: 'start-note' }, `This device: ${title(startId('', startHere)) ? `opens ${title(startId('', startHere))}` : 'shows this page'}.`) : null,
+      own ? el('button', {
+        class: 'btn small', type: 'button',
+        onclick: () => { startHere = null; starts.setHere(me.uid, null); draw('start'); toast('This device opens like your other devices again.'); },
+      }, 'Use my usual start here') : null,
+      el('span', { class: 'start-hint' }, 'Coming back to the hub from an app always shows this page.'));
+  }
+
+  async function setStart(id, sel) {
+    if (scope === 'here') {
+      startHere = id ? tidyStart(id) : HOME;
+      starts.setHere(me.uid, startHere);
+      draw('start');
+      return;
+    }
+    const before = startMine;
+    startMine = tidyStart(id);
+    starts.setMine(me.uid, startMine);
+    sel.disabled = true;
+    // In line with the tiles' changes, and never blocking the next of them if it fails.
+    const job = sending.then(() => backend.hub.setSelf(me.uid, { start: startMine, at: backend.hub.now() }));
+    sending = job.catch(() => {});
+    try {
+      await job;
+    } catch (e) {
+      startMine = before;
+      starts.setMine(me.uid, before);
+      toast(`Not saved. ${friendly(e)}`, { warn: true, ms: 8000 });
+    }
+    draw('start');
   }
   draw();
 }
@@ -236,11 +341,16 @@ function tile(t, me, backend) {
   return node;
 }
 
-/** Fetch one tile's card and draw it where its skeleton was. */
-async function fill(face, t, me, backend) {
+/**
+ * Fetch one tile's card and draw it where its skeleton was. `again`: it is
+ * being read again (a panel has closed), so the card already drawn stays,
+ * faded, until the new one replaces it: no skeleton, no jump.
+ */
+async function fill(face, t, me, backend, { again = false } = {}) {
   const lines = roomFor(rooms.get(me.uid), t.id);
   face.setAttribute('aria-busy', 'true');
-  if (lines !== NO_CARD) {
+  if (again) face.classList.add('is-reading');
+  else if (lines !== NO_CARD) {
     face.dataset.room = String(lines);
     face.replaceChildren(
       el('div', { class: 't-label' }, el('span', { class: 'sr-only' }, `Loading ${t.title}`), ' '),
@@ -249,6 +359,7 @@ async function fill(face, t, me, backend) {
 
   const got = await loadCard(backend, t, me);
   face.removeAttribute('aria-busy');
+  face.classList.remove('is-reading');
   const now = roomOf(got);
   if (now !== null) { rooms.set(me.uid, t.id, now); delete face.dataset.room; }
 
@@ -269,22 +380,64 @@ async function fill(face, t, me, backend) {
   const { card } = got;
   const label = el('div', { class: 't-label' }, card.title || 'Now');
   if (card.count) label.append(el('span', { class: 'count', 'aria-label': `${card.count} waiting` }, card.count > 99 ? '99+' : String(card.count)));
+  // A chart under the lines, and the card's buttons at the foot of its face.
+  const door = () => face.closest('.tile')?.querySelector('.tile-go')?.click();
+  const chart = card.chart ? drawChart(card.chart, { open: door }) : null;
+  const acts = card.actions.length
+    ? el('div', { class: 't-acts' }, card.actions.map((a, i) => action(a, i, face, t, me, backend)))
+    : null;
+  // replaceChildren would write a missing chart or button row as the word "null".
+  const put = (...parts) => face.replaceChildren(...parts.filter(Boolean));
   if (!card.items.length) {
     // Good news, when the card says so: the family's green tick, drawn still
     // (nothing on this page animates as it loads).
-    face.replaceChildren(label, card.cleared
+    put(label, card.cleared
       ? el('div', { class: 't-cleared' }, el('span', { class: 't-tick', 'aria-hidden': 'true' }, icon('check', 24)), el('p', {}, card.empty || 'Nothing waiting.'))
-      : el('div', { class: 't-quiet' }, card.empty || 'Nothing waiting.'));
+      : el('div', { class: 't-quiet' }, card.empty || 'Nothing waiting.'), chart, acts);
     return;
   }
-  face.replaceChildren(label, el('ul', { class: 'lines' }, card.items.map((i) => el('li', {}, line(i)))));
+  put(label, el('ul', { class: 'lines' }, card.items.map((i, n) => el('li', {}, line(i, n, face, t, me, backend)))), chart, acts);
 }
 
-function line(i) {
+/** Open `href` over this page for one job; once it has gone, read the card again and put the focus back. */
+function inPanel(href, job, face, t, me, backend, again) {
+  openPanel({
+    href, title: t.title, job, ico: t.icon,
+    onClose: async () => {
+      await fill(face, t, me, backend, { again: true });
+      if (!document.activeElement || document.activeElement === document.body) face.querySelector(again)?.focus({ preventScroll: true });
+    },
+  });
+}
+
+/**
+ * One of a card's buttons. A plain one opens its page; one with `panel` opens
+ * it over this page, and the card is read again once the panel has gone,
+ * with the focus back on the same button.
+ */
+function action(a, i, face, t, me, backend) {
+  if (!a.panel) return el('a', { class: 'btn small', href: a.href, 'data-act': String(i) }, a.label);
+  return el('button', {
+    class: 'btn small', type: 'button', 'data-act': String(i),
+    onclick: () => inPanel(a.href, a.label, face, t, me, backend, `[data-act="${i}"]`),
+  }, a.label);
+}
+
+/** One line of a card. With `panel`, a click opens it over this page; it is still a link, so it can open in a tab of its own. */
+function line(i, n, face, t, me, backend) {
   const parts = [
     el('span', { class: 'l-title' }, i.title),
     i.sub ? el('span', { class: 'l-sub' }, i.sub) : null,
     i.when ? el('span', { class: `l-when${i.late ? ' late' : ''}` }, i.when, i.late ? el('span', { class: 'sr-only' }, ', late') : null) : null,
   ];
-  return i.href ? el('a', { class: 'line', href: i.href }, parts) : el('div', { class: 'line' }, parts);
+  if (!i.href) return el('div', { class: 'line' }, parts);
+  const a = el('a', { class: 'line', href: i.href, 'data-line': String(n) }, parts);
+  if (i.panel) {
+    a.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;   // a tab of its own, as asked
+      e.preventDefault();
+      inPanel(i.href, i.title, face, t, me, backend, `[data-line="${n}"]`);
+    });
+  }
+  return a;
 }

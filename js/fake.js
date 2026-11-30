@@ -136,7 +136,8 @@ export function fakeHub(world, { as, onChange = null } = {}) {
     setSelf: async (uid, patch) => {
       need(uid === as && member(as));
       const next = { ...((h.self ??= {})[uid] ?? {}), ...clone(patch) };
-      if (Object.keys(next).some((k) => !['tiles', 'linked', 'at'].includes(k))) throw fb('permission-denied');
+      if (Object.keys(next).some((k) => !['tiles', 'linked', 'at', 'start'].includes(k))) throw fb('permission-denied');
+      if ('start' in next && (typeof next.start !== 'string' || next.start.length > 64)) throw fb('permission-denied');
       if (next.tiles && Object.keys(next.tiles).some((k) => !['order', 'hidden'].includes(k))) throw fb('permission-denied');
       h.self[uid] = next;
     },
@@ -363,6 +364,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Invented card data per project. One is slow and one fails, on purpose. */
 export const DEMO_CARDS = {
+  // The stand-in app (lab/app.html) does each job in the demo: it says what it
+  // stands for, and a button finishes it (Hub.done), which closes the panel.
   [BOARD]: async () => ({
     title: 'Next due',
     href: '/Production-Scheduling/',
@@ -371,20 +374,36 @@ export const DEMO_CARDS = {
       { title: 'P90011 · Example 55', sub: 'Davit, port side', when: 'Mon 23 Nov', href: '/Production-Scheduling/' },
       { title: 'P90017 · Example 70', sub: 'Tender launcher', when: 'Fri 27 Nov', href: '/Production-Scheduling/' },
     ],
+    chart: {
+      kind: 'line', title: 'Jobs due by week', unit: 'jobs',
+      points: [['30 Nov', 9, true], ['7 Dec', 12], ['14 Dec', 7], ['21 Dec', 4], ['28 Dec', 1], ['4 Jan', 6], ['11 Jan', 10], ['18 Jan', 8]]
+        .map(([label, value, now]) => ({ label, value, now })),
+    },
+    actions: [
+      { label: 'Import', href: `/lab/app.html?app=${BOARD}&job=import`, panel: true },
+      { label: 'Print board', href: `/lab/app.html?app=${BOARD}&job=print`, panel: true },
+    ],
   }),
   [ORDERING]: async ({ role }) => {
     await wait(1400);
     if (role !== 'manager') return null;
+    const email = (n) => `/lab/app.html?app=${ORDERING}&job=email&order=${n}`;
     return {
       title: 'Orders waiting',
       count: 3,
       href: '/material-ordering/manager.html',
       items: [
         // Oldest first: the one that has waited longest is the one to see, and it is marked.
-        { title: 'Welding wire, 3 spools', sub: 'Fabrication bay', when: 'Yesterday', late: true, href: '/material-ordering/manager.html' },
-        { title: 'M12 bolts, 1 box', sub: 'Assembly', when: '2 h ago', href: '/material-ordering/manager.html' },
-        { title: '6 mm plate, 2 sheets', sub: 'Fabrication bay', when: '40 min ago', href: '/material-ordering/manager.html' },
+        // Each opens at its email step, over the front page.
+        { title: 'Welding wire, 3 spools', sub: 'Fabrication bay', when: 'Yesterday', late: true, href: email(1), panel: true },
+        { title: 'M12 bolts, 1 box', sub: 'Assembly', when: '2 h ago', href: email(2), panel: true },
+        { title: '6 mm plate, 2 sheets', sub: 'Fabrication bay', when: '40 min ago', href: email(3), panel: true },
       ],
+      chart: {
+        kind: 'bars', title: 'Orders this week', unit: 'orders',
+        bars: [['Mon', 4], ['Tue', 7], ['Wed', 2], ['Thu', 5], ['Fri', 0], ['Sat', 0], ['Sun', 0]]
+          .map(([label, value], i) => ({ label, value, now: i === 3 })),
+      },
     };
   },
   [DESIGN]: async ({ role }) => (role === 'lead' ? {
@@ -395,6 +414,7 @@ export const DEMO_CARDS = {
       { title: 'Example lifter R3, drawings', sub: 'Riley Chen', when: '1 d', href: '/design-scheduling/' },
       { title: 'Davit base plate, laser files', sub: 'Riley Chen', when: '3 h', href: '/design-scheduling/' },
     ],
+    chart: { kind: 'meter', title: 'Checked this week', unit: 'jobs', value: 18, total: 25 },
   } : {
     title: 'Your tasks',
     count: 4,

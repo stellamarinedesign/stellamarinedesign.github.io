@@ -3,15 +3,15 @@
 // here loads Firebase, and every person and address is invented.
 
 import { newKey, tempPassword, tidyEmail, isEmail, tidyList } from '../js/keys.js';
-import { HubError, kindOf, friendly } from '../js/errors.js';
+import { HubError, kindOf, friendly, reasonOf } from '../js/errors.js';
 import * as A from '../js/access.js';
 import { PROJECTS, problems, tilesFor, homeFor } from '../js/registry.js';
 import * as L from '../js/linking.js';
 import { buildGrid, looseCount, appsFromLinks, staleLinks, claimedLinks, readLists } from '../js/matrix.js';
 import { makeWorld, addProject, addHubLogin, addAppLogin, trap, fakeHub, fakeApp, demoWorld } from '../js/fake.js';
 import { coreTests } from './core.js';
-import { normaliseCard, sitePath, loadCard, roomOf, roomFor, tidyRooms, NO_CARD } from '../js/cards.js';
-import { arrange, columns, effective, moved, toggled, tidyPrefs } from '../js/tiles.js';
+import { normaliseCard, normaliseActions, normaliseChart, sitePath, loadCard, roomOf, roomFor, tidyRooms, NO_CARD } from '../js/cards.js';
+import { arrange, columns, effective, moved, toggled, tidyPrefs, HOME, tidyStart, tidyHere, startId, startTile } from '../js/tiles.js';
 import { decodeDoc } from '../core/v1/hub-impl.js';
 
 const results = [];
@@ -93,6 +93,13 @@ export async function run() {
     for (const code of ['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found']) {
       expect(kindOf({ code }), 'credential', code);
     }
+  });
+  await test('a page that could not start says why, in a few words for the admin', () => {
+    expect(reasonOf(Object.assign(new Error('The hub took too long to answer.'), { code: 'timeout' })), 'timeout: The hub took too long to answer.');
+    expect(reasonOf(new TypeError('Load failed')), 'TypeError: Load failed');
+    expect(reasonOf('odd'), 'odd');
+    expect(reasonOf(null), '');
+    expect(reasonOf({ message: `x${'y'.repeat(300)}` }).length, 160);
   });
   await test('sign-up switched off is recognised under both of its codes', () => {
     expect(kindOf({ code: 'auth/operation-not-allowed' }), 'signup-off');
@@ -863,6 +870,18 @@ export async function run() {
     expect(tidyPrefs({ order: Array.from({ length: 60 }, (_, i) => `p${i}`) }).order.length, 40);
   });
 
+  await test('where the hub opens: this device\'s choice over the person\'s, and only an app still theirs', () => {
+    const list = [{ id: 'board-1', href: '/b/' }, { id: 'ordering-2', href: '/o/' }];
+    expect(startTile(list, 'ordering-2', null)?.href, '/o/', 'the person\'s, on every device');
+    expect(startTile(list, 'ordering-2', HOME), null, 'this device shows the front page');
+    expect(startTile(list, '', 'board-1')?.href, '/b/', 'this device opens its own');
+    expect(startTile(list, '', null), null, 'the front page');
+    expect(startTile(list, 'gone-app', null), null, 'an app no longer theirs: the front page');
+    expect([tidyStart('Board'), tidyStart('home'), tidyStart(7), tidyStart('a b'), tidyStart('x'.repeat(65)), tidyStart('board-1')], ['', '', '', '', '', 'board-1']);
+    expect([tidyHere('home'), tidyHere(''), tidyHere(null), tidyHere('board-1')], [HOME, null, null, 'board-1']);
+    expect([startId('ordering-2', null), startId('ordering-2', HOME), startId('x', 'board-1')], ['ordering-2', '', 'board-1']);
+  });
+
   await test('tiles are dealt left and right by their order, whatever their size', () => {
     expect(columns(['a', 'b', 'c', 'd', 'e'], 2), [['a', 'c', 'e'], ['b', 'd']]);
     expect(columns(['a', 'b', 'c'], 1), [['a', 'b', 'c']], 'a phone keeps the person\'s order');
@@ -876,7 +895,11 @@ export async function run() {
     const got = (state, n = 0) => ({ state, card: { items: Array.from({ length: n }, () => ({})) } });
     expect([roomOf(got('ready', 3)), roomOf(got('ready')), roomOf(got('none'))], [3, 0, NO_CARD]);
     expect(roomOf(got('failed')), null, 'a card that failed forgets nothing');
-    expect(tidyRooms({ a: 3, b: 0, c: NO_CARD, d: 4, e: -2, f: '3', g: 1.5 }), { a: 3, b: 0, c: NO_CARD });
+    expect(tidyRooms({ a: 3, b: 0, c: NO_CARD, d: 6, h: 7, e: -2, f: '3', g: 1.5 }), { a: 3, b: 0, c: NO_CARD, d: 6 });
+    // A chart and a row of buttons take room too: a bar or line chart two lines, a meter and the buttons one each.
+    const full = { items: [{}, {}, {}], chart: { kind: 'bars' }, actions: [{}] };
+    expect(roomOf({ state: 'ready', card: full }), 6, 'the most a card can take');
+    expect(roomOf({ state: 'ready', card: { items: [], chart: { kind: 'meter' }, actions: [] } }), 1);
     for (const bad of [null, 'x', 7, [], undefined]) expect(tidyRooms(bad), {});
     expect([roomFor({ a: 0 }, 'a'), roomFor({ a: NO_CARD }, 'a'), roomFor({}, 'a')], [0, NO_CARD, 1]);
     // An empty card that is good news stands as tall as two lines.
@@ -914,10 +937,43 @@ export async function run() {
     expect(card.count, 3);
     expect(card.href, null, 'a link off the site is dropped');
     expect(card.items.map((i) => i.title), ['One', 'Two', 'Three'], 'three lines at most, and only real ones');
-    expect(card.items[0], { title: 'One', sub: 'A', when: '2 h', href: '/material-ordering/', late: true });
+    expect(card.items[0], { title: 'One', sub: 'A', when: '2 h', href: '/material-ordering/', late: true, panel: false });
     expect(card.items[1].href, null);
-    expect(normaliseCard({ title: 'x', count: 0, items: 'no' }), { title: 'x', count: null, items: [], href: null, empty: '', cleared: false });
+    expect(normaliseCard({ title: 'x', count: 0, items: 'no' }), { title: 'x', count: null, items: [], href: null, empty: '', cleared: false, actions: [], chart: null });
     for (const bad of [null, undefined, 'text', 7]) expect(normaliseCard(bad), null);
+  });
+  await test('a card\'s buttons: a label and a page on this site each, two at most', () => {
+    const acts = normaliseActions([
+      { label: ' Import ', href: '/Production-Scheduling/?do=import', panel: true },
+      { label: 'Elsewhere', href: 'https://elsewhere.example/' },
+      { label: '', href: '/a/' }, null, 'text',
+      { label: 'Print board', href: '/Production-Scheduling/?do=print', panel: 'yes' },
+      { label: 'Third', href: '/c/' },
+    ]);
+    expect(acts, [
+      { label: 'Import', href: '/Production-Scheduling/?do=import', panel: true },
+      { label: 'Print board', href: '/Production-Scheduling/?do=print', panel: false },
+    ]);
+    expect(normaliseActions([{ label: 'A label far longer than any button should be', href: '/a/' }])[0].label.length, 24);
+    for (const bad of [null, 'x', {}, 7]) expect(normaliseActions(bad), []);
+    // A line may open in the panel, but only a line that goes somewhere.
+    const lines = normaliseCard({ items: [{ title: 'A', href: '/a/', panel: true }, { title: 'B', panel: true }] }).items;
+    expect(lines.map((i) => i.panel), [true, false]);
+  });
+  await test('a card\'s chart: counts only, two or more of them, one marked now at most', () => {
+    const bars = normaliseChart({
+      kind: 'bars', title: ' Orders this week ', unit: 'orders',
+      bars: [{ label: 'Mon', value: 4 }, { label: 'Tue', value: -1 }, { label: 'Wed', value: 'x' }, { label: 'Thu', value: 2, now: true }, { label: 'Fri', value: 0, now: true }, null],
+    });
+    expect(bars, { kind: 'bars', title: 'Orders this week', unit: 'orders',
+      bars: [{ label: 'Mon', value: 4, now: false }, { label: 'Thu', value: 2, now: true }, { label: 'Fri', value: 0, now: false }] });
+    expect(normaliseChart({ kind: 'bars', bars: Array.from({ length: 20 }, (_, i) => ({ label: `d${i}`, value: i })) }).bars.length, 14);
+    expect(normaliseChart({ kind: 'line', points: Array.from({ length: 30 }, (_, i) => ({ label: `w${i}`, value: i })) }).points.length, 26);
+    expect(normaliseChart({ kind: 'line', points: [{ label: 'only', value: 3 }] }), null, 'one point is not a line');
+    expect(normaliseChart({ kind: 'meter', title: 'Done', value: 18, total: 25 }), { kind: 'meter', title: 'Done', unit: '', value: 18, total: 25 });
+    expect(normaliseChart({ kind: 'meter', value: 3, total: 0 }), null, 'a meter needs a whole');
+    expect(normaliseChart({ kind: 'meter', value: Infinity, total: 4 }), null);
+    for (const bad of [null, 'x', { kind: 'pie', value: 1 }, { kind: 'bars' }]) expect(normaliseChart(bad), null);
   });
   await test('a card that fails, hangs or has nothing costs only its own tile', async () => {
     const tile = { id: 'p', joined: true, role: 'manager' };

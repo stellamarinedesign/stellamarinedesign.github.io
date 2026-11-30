@@ -63,3 +63,33 @@ export function columns(list, n) {
 
 /** Do two choices come to the same thing? */
 export const same = (a, b) => JSON.stringify(tidyPrefs(a)) === JSON.stringify(tidyPrefs(b));
+
+// ---------------------------------------------------------------------------
+// the start page: what the hub opens straight into (30 Nov)
+// ---------------------------------------------------------------------------
+//
+// The same two layers as the tiles. The person's own (self/{uid}.start, on
+// every device they sign in on) is an app's project id, or '' for the front
+// page. This device's own, when it has one, is an app's id or 'home', and
+// replaces the person's. The floor login's own is material ordering, say,
+// so every kiosk opens straight into ordering; one kiosk can still differ.
+//
+// It applies only when the hub is opened afresh (js/app.js, openedAfresh):
+// coming back to the hub from an app always shows the front page.
+
+export const HOME = 'home';
+
+/** A start kept or sent, made safe: an app's id, or '' for the front page. */
+export const tidyStart = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(v) && v !== HOME ? v : '');
+
+/** A device's own start, made safe: an app's id, HOME, or null for "as the person's". */
+export const tidyHere = (v) => (v === HOME ? HOME : (tidyStart(v) || null));
+
+/** The id that applies here: '' for the front page. */
+export const startId = (person, device) => (device === HOME ? '' : (tidyHere(device) ?? tidyStart(person)));
+
+/** The tile a fresh open goes straight to, or null for the front page (also when that app is no longer theirs). */
+export function startTile(tiles, person, device) {
+  const id = startId(person, device);
+  return (id && tiles.find((t) => t.id === id)) || null;
+}

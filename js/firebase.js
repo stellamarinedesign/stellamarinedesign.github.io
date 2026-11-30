@@ -56,16 +56,19 @@ export function projectApp(pid, kind = 'me') {
 }
 
 async function makeApp(pid, name) {
-  const { app, auth } = await sdk();
   const p = PROJECTS[pid];
+  // App Check's code is fetched alongside the rest, not after it.
+  const check = p.appCheck ? import(`${SDK}/firebase-app-check.js`) : null;
+  check?.catch(() => { /* said below */ });
+  const { app, auth } = await sdk();
   const a = app.getApps().find((x) => x.name === name) ?? app.initializeApp(p.config, name);
   // Straight away, before anything else can ask for this app's auth and be
   // given one that remembers its session in the browser.
   try { auth.initializeAuth(a, { persistence: auth.inMemoryPersistence }); }
   catch (e) { if (!String(e?.code ?? '').includes('already-initialized')) throw e; }
-  if (p.appCheck) {
+  if (check) {
     try {
-      const ac = await import(`${SDK}/firebase-app-check.js`);
+      const ac = await check;
       ac.initializeAppCheck(a, { provider: new ac.ReCaptchaV3Provider(p.appCheck), isTokenAutoRefreshEnabled: true });
     } catch (e) {
       console.warn(`[hub] App Check for ${pid} did not start:`, e?.message ?? e);

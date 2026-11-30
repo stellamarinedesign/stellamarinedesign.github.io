@@ -864,6 +864,28 @@ One app, and what is waiting in it.
 - **Card did not arrive:** one quiet line, "Not available just now.", and a small Try again
   button. A slow or broken card costs its own tile one line and nothing else.
 - **No card:** an app that supplies none is a head row and its page links.
+- **Chart** (owner, 30 Nov: "some graphics or something for stats"): at most one, under the
+  lines, 12px down over a 1px Chip Grey rule. Its own uppercase label at the left and its figure
+  at the right ("**5** orders · Thu": the value in body strong, the unit in Ash, the label in Muted
+  Ash). Drawn from numbers in the family's blue (`--chart`, the Blue token; checked against both
+  tiles for contrast and lightness), never in text. Three kinds:
+  - **Bars:** 72px, columns 24px wide at most, 2px apart, rounded 4px at the top only, from a
+    1px Rule Grey baseline; the tallest and the marked one carry their number above them; the
+    day labels under them in Muted Ash micro, the marked one in White semibold. More than seven:
+    only the first, the marked and the last are labelled.
+  - **Line:** 64px, a 2px line over a 10% wash of the same blue, the marked point an 8px dot
+    ringed 2px in the tile's own colour; first and last labels under it.
+  - **Meter:** an 8px track, rounded, in a 24% mix of the blue into the tile, filled with the
+    blue; the figure reads "**18** of 25 jobs".
+  Any other value is read by pointing (the column lifts, or a 1px Strong Rule crosshair and a
+  dot follow), by a tap, or by the arrow keys once the chart has focus; the figure says it. A
+  screen reader is given every value. Nothing moves as it is drawn. A click with a mouse still
+  opens the app, as anywhere on the tile; a tap reads the value instead.
+- **Buttons** (owner, 30 Nov: Import and Print on the board's card): at most two small outlined
+  buttons, 12px under the rest of the face, in the app's own words. Never filled: a tile holds
+  no second red button.
+- **Read again** (a panel closed): the card stays drawn at 55% until the new one replaces it,
+  after 150ms so a quick read does not flicker. No skeleton, no jump.
 - **Foot:** the app's page links, 8px under the rest of the tile, over a 1px Rule Grey rule.
   They are quiet: Ash meta with a Strong Rule underline, 16px apart, turning White on hover. On
   touch each link gets 13px above and below, which makes it 44px tall.
@@ -884,6 +906,29 @@ Reached from the cog (Edit tiles). The same grid of tiles, drawn without their f
   small button at the right.
 - **A hidden tile** stays in place with its head at 55% and an outline **Hidden** chip.
 - Focus follows the moved tile: after a move, the same button on the same tile has focus.
+- **When the hub opens** (owner, 30 Nov), between the bar and the tiles: a Band box with a 1px
+  Rule Grey edge holding the label in body strong, a select ("Show this page", "Open <app>"), and
+  a Muted Ash meta line saying that coming back from an app always shows this page. It follows the
+  bar's All my devices / This device only. Where this device has its own start and the bar says
+  All my devices, an Ash note says what this device does, with **Use my usual start here**.
+
+### The panel (a card's job, over the front page)
+
+Opened by a card's button or line marked `panel` (owner, 30 Nov: "so that once its done it can
+close and the user still stay on the hub"). The app's own page, whole, in a frame.
+
+- **Desk:** the scrim, and the panel 24px in from the window's edges, up to 1400px wide, in Shadow
+  Grey with a 1px Rule Grey edge, the large radius and the floating shadow. **Phone and iPad:** the
+  whole screen, clear of the notch and the home indicator.
+- **Bar:** 52px, the app's 20px icon in Ash, the app's name in headline type at 16px, the job in
+  Muted Ash meta beside it, and a small **Close** button with its X at the right.
+- **Under it** the app's page on Black Night; "Opening <app>…" in Muted Ash shows until it has
+  loaded. The app leaves out its own header there.
+- **Closing:** Close, Esc while the bar has focus, or the app saying the job is done (its words
+  then show as the green toast). Never a click outside: a job half done is not lost to a stray
+  tap. Focus goes back to the button or line that opened it.
+- **Motion:** the scrim fades in at 200ms, the panel rises 6px at 260ms, ease-out; none with
+  reduced motion.
 
 ### Skeleton
 
