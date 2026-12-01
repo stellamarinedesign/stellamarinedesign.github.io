@@ -220,6 +220,7 @@ font-family:var(--font);font-size:14.5px;line-height:1.4;color:var(--tx);color-s
 .shub .shub-input[aria-invalid=true]{border-color:var(--rt)}
 .shub .shub-reveal-wrap{position:relative;display:block}
 .shub .shub-reveal-wrap .shub-input{padding-right:64px}
+.shub .shub-reveal-wrap .shub-input::-ms-reveal{display:none}
 .shub .shub-reveal{position:absolute;right:4px;top:4px;height:28px;padding:0 10px;border-radius:calc(var(--r) - 2px);color:var(--tx3);font-size:13px;cursor:pointer}
 .shub .shub-reveal:hover{color:var(--tx);background:var(--bg2)}
 .shub .shub-err{color:var(--rt);font-size:13px;min-height:18px;overflow-wrap:anywhere}

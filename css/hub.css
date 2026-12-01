@@ -89,6 +89,8 @@ input, textarea { caret-color: var(--focus); }
 .form-err { color: var(--red-text); font-size: var(--fs-sm); min-height: 18px; overflow-wrap: anywhere; }
 .reveal-wrap { position: relative; }
 .reveal-wrap .input { padding-right: 64px; }
+/* Edge's own eye, which vanishes once the box loses focus: the Show button does its job. */
+.reveal-wrap .input::-ms-reveal { display: none; }
 .reveal { position: absolute; right: 4px; top: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent;
           color: var(--text3); font-size: var(--fs-sm); }
 .reveal:hover { color: var(--text); background: var(--bg2); }
