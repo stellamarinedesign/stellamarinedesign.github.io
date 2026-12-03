@@ -93,7 +93,9 @@ export const PROJECTS = {
       projectId: 'material-ordering-41851',
       appId: '1:999530935622:web:e6798dc5b4edbe54142147',
     },
-    appCheck: '6LcvOCctAAAAAFXUhpQRg2c09P1g5l7qULqwZCbh',
+    // No App Check from the hub (Pete, 4 Dec): it was never enforced on this project (monitoring only),
+    // and loading reCAPTCHA and waiting for its token was most of the card's wait. Nobody presses Enforce.
+    appCheck: null,
     // Orders waiting, for managers (its 2026-11-27.11).
     card: '/material-ordering/js/hub-card.js',
     access: {
@@ -130,7 +132,7 @@ export const PROJECTS = {
       projectId: 'material-ordering-testing',
       appId: '1:165316963515:web:4916fe002bab1b45cf8d9e',
     },
-    appCheck: '6LcvOCctAAAAAFXUhpQRg2c09P1g5l7qULqwZCbh',
+    appCheck: null,                // as the live project above (4 Dec)
     card: null,
     access: {
       doc: ['settings', 'access'],
