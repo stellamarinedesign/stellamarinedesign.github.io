@@ -47,7 +47,7 @@ import { Hub } from '/core/v1/hub.js';                                   // CONT
 import { HUB_CONFIG } from '/core/v1/hub-impl.js';
 import { PROJECTS, HUB_NAME } from '/js/registry.js';
 import { roleOf, roleLabel } from '/js/access.js';
-import { demo } from '/js/fake.js';
+import { demo, addDemoOrder, doneDemoOrder } from '/js/fake.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -106,12 +106,19 @@ if (HUB_CONFIG.apiKey || !project) {
       el('div', { class: 'page-head' }, el('h1', { class: 'h1' }, `${heading}${job === 'email' ? `, order ${new URLSearchParams(location.search).get('order') ?? ''}` : ''}`)),
       el('p', { class: 'lede' }, `${what} ${Hub.inPanel() ? 'This is the stand-in, open in a panel over the hub.' : 'This is the stand-in, open in its own tab.'}`),
       el('div', { class: 'actions', style: 'margin-top: 16px' },
-        el('button', { class: 'btn primary', type: 'button', onclick: () => { if (!Hub.done({ say: said })) location.href = '/'; } }, go)));               // CONTRACT
+        el('button', { class: 'btn primary', type: 'button', onclick: () => {
+          // The demo's order is emailed: it stops waiting, and the counts follow at their next check.
+          if (job === 'email') doneDemoOrder(new URLSearchParams(location.search).get('order'));
+          if (!Hub.done({ say: said })) location.href = '/';                                                                             // CONTRACT
+        } }, go)));
   } else if (r.state === 'in' || r.state === 'legacy') {
     const model = project.access.fixed ? null : project.access;
     const role = model ? roleOf(model, world.apps[pid].access, email) : null;
     const reload = () => location.reload();
     const light = document.documentElement.dataset.theme === 'workshop';
+    // An order from the floor, invented: the grid's count goes up at the next check (ten seconds in the demo), with a pop-up on a desk PC.
+    const say = (text) => { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { t.hidden = true; }, 5000); };
+    const addOrder = () => { const o = addDemoOrder(); say(`${o.id} sent from the floor. The count follows within ten seconds.`); };
     view.append(
       el('div', { class: 'page-head' }, el('h1', { class: 'h1' }, `Signed in to ${project.title}`)),
       el('p', { class: 'lede' }, `${email}${role ? `, ${roleLabel(model, role)}` : ''}. ${r.state === 'legacy' ? 'This device has not met the hub: it carries on as before.' : 'Through the hub, with no screen in between.'}`),
@@ -119,6 +126,7 @@ if (HUB_CONFIG.apiKey || !project) {
         el('button', { class: 'btn', type: 'button', onclick: async () => { await own.signOut(); reload(); } }, 'Sign out of this app only'),
         el('button', { class: 'btn', type: 'button', onclick: async () => { await Hub.signOut(); reload(); } }, 'Sign out everywhere'),
         el('button', { class: 'btn', type: 'button', onclick: () => Hub.openPassword() }, 'Password'),
+        el('button', { class: 'btn', type: 'button', onclick: addOrder }, 'Add an invented order'),
         el('button', { class: 'btn', type: 'button', onclick: () => { localStorage.setItem('lab.theme', light ? 'stella' : 'workshop'); reload(); } }, light ? 'Dark' : 'Light'),
         el('button', { class: 'btn ghost', type: 'button', onclick: () => { localStorage.removeItem('stella.hub.session'); reload(); } }, 'Show it as a device from before the hub'),
         el('a', { class: 'btn ghost', href: '/' }, `Back to ${HUB_NAME}`)));

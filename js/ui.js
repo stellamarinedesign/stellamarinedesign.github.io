@@ -156,7 +156,7 @@ export function menu(anchor, items, { label = 'Actions' } = {}) {
     const b = el('button', {
       class: `menu-item${it.danger ? ' danger' : ''}`,
       type: 'button',
-      role: it.checked !== undefined ? 'menuitemradio' : 'menuitem',
+      role: it.checked !== undefined ? (it.toggle ? 'menuitemcheckbox' : 'menuitemradio') : 'menuitem',
       'aria-checked': it.checked !== undefined ? String(Boolean(it.checked)) : null,
       disabled: it.disabled,
       // Heard as one phrase with its hint ("Remove, not your own"), not run together.

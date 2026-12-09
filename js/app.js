@@ -102,11 +102,32 @@ function drawChrome(current) {
         { label: 'Dark', checked: !light, onSelect: () => setTheme('stella') },
         { label: 'Light', checked: light, onSelect: () => setTheme('workshop') },
         'sep',
+        ...(canPopUp() ? [{ label: 'Pop-ups on this PC', toggle: true, checked: popupsOn(), onSelect: togglePopups }, 'sep'] : []),
         { label: 'Sign out', onSelect: async () => { await Hub.signOut(); location.reload(); } },
         { heading: `Version ${VERSION}` },
       ], { label: 'Settings' });
     });
   }
+}
+
+// POP-UPS, per PC (core/v1/hub-impl.js pops them, from whichever Stella tab
+// checks the counts). On wherever Edge allows them, unless turned off here.
+// Desk PCs only: iOS gives a web page none, and a phone's tabs sleep.
+const POPUPS = 'stella.hub.popups';
+function canPopUp() {
+  const ipad = navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent);
+  return typeof Notification === 'function' && !ipad && matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+function popupsOn() {
+  try { return Notification.permission === 'granted' && localStorage.getItem(POPUPS) !== 'off'; } catch { return false; }
+}
+async function togglePopups() {
+  const keep = (v) => { try { localStorage.setItem(POPUPS, v); } catch { /* a private window keeps nothing */ } };
+  if (popupsOn()) { keep('off'); toast('Pop-ups are off on this PC.'); return; }
+  let allowed = Notification.permission;
+  if (allowed === 'default') { try { allowed = await Notification.requestPermission(); } catch { allowed = 'denied'; } }
+  if (allowed === 'granted') { keep('on'); toast('Pop-ups are on for this PC, while a Stella page is open.'); return; }
+  toast('Edge is blocking pop-ups from this site. Click the padlock beside the address, set Notifications to Allow, then turn them on here.', { warn: true, ms: 10000 });
 }
 
 /** The demo says it is the demo, and lets the page be looked at as anyone in it. */

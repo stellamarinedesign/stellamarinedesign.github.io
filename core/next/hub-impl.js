@@ -42,6 +42,9 @@ const STAMP = new URL(import.meta.url).searchParams.get('v');
 const here = (path) => new URL(path + (STAMP ? `?v=${STAMP}` : ''), import.meta.url).href;
 
 const tidy = (e) => String(e ?? '').trim().toLowerCase();
+/** A failure about the connection, or being asked to wait, rather than a refusal. */
+const unsure = (e) => /network|too-many|unavailable|timeout|deadline/.test(String(e?.code ?? '').toLowerCase())
+  || /failed to fetch|networkerror|load failed/i.test(String(e?.message ?? ''));
 
 // TIME LIMITS. On patchy Wi-Fi a request can neither answer nor fail, and a
 // person then looks at "Signing in…" for good. Every network step here gives
@@ -79,6 +82,58 @@ const fromFields = (fields) => Object.fromEntries(Object.entries(fields ?? {}).m
 
 /** A document as Firestore's REST API returns it, as a plain object. */
 export const decodeDoc = (doc) => fromFields(doc?.fields);
+
+// ---------------------------------------------------------------------------
+// counts and pop-ups (added 9 Dec): what an app's count() gives, made safe
+// ---------------------------------------------------------------------------
+//
+// An app offers a count from its card file (the one its overview card comes
+// from, named in js/registry.js), with three exports:
+//   export const countFor = ['manager'];   // roles with a count; anyone else costs nothing
+//   export const countEvery = 1;           // minutes between checks on a desk PC, 1 to 15
+//   export async function count({ db, fs, email, role }) {
+//     return { n, items: [{ id, title, body, href }], many: '{n} new orders waiting' };
+//   }
+// `n` is the number drawn; `items` what is waiting, newest first (50 at
+// most), each with an id that never changes, for the pop-ups.
+
+const clip = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const sitePath = (v) => (typeof v === 'string' && /^\/(?!\/)/.test(v) ? v : null);
+
+/** What an app's count() returned, tidied: { n, items, many }, or null when there is nothing usable. */
+export function tidyCount(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const n = Math.floor(Number(raw.n));
+  const ids = new Set();
+  const items = [];
+  for (const i of Array.isArray(raw.items) ? raw.items.slice(0, 50) : []) {
+    const id = clip(typeof i?.id === 'number' ? String(i.id) : i?.id, 80);
+    const title = clip(i?.title, 80);
+    if (!id || !title || ids.has(id)) continue;
+    ids.add(id);
+    items.push({ id, title, body: clip(i?.body, 120), href: sitePath(i?.href) });
+  }
+  const many = clip(raw.many, 60);
+  return { n: Number.isFinite(n) && n > 0 ? Math.min(n, 999) : 0, items, many: many.includes('{n}') ? many : '' };
+}
+
+/**
+ * Which of `items` to pop up, and what this browser has seen afterwards.
+ * Only what arrived while someone was watching: if the last good check was
+ * longer ago than `gap` (or there was none), everything is taken as seen,
+ * silently. A PC opened in the morning shows the night's orders in its count,
+ * not as a burst of pop-ups.
+ */
+export function freshItems(prev, items, now, gap) {
+  const before = Array.isArray(prev?.ids) ? prev.ids : [];
+  const known = new Set(before);
+  const at = Number(prev?.at);
+  const watching = Number.isFinite(at) && now >= at && now - at < gap;
+  const pop = watching ? items.filter((i) => !known.has(i.id)) : [];
+  const ids = items.map((i) => i.id);
+  const kept = [...ids, ...before.filter((id) => !ids.includes(id))].slice(0, 200);
+  return { pop, seen: { at: now, ids: kept } };
+}
 
 // ---------------------------------------------------------------------------
 // the hub's sign-in: Firebase, or the demo
@@ -192,12 +247,14 @@ const BLOCK = 'div,p,h2,h3,form,ul,li,header,footer,section,nav';
 const CSS = `
 .shub{all:initial;--g:#0e0a0a;--bg:#1c1c1b;--bg2:#333331;--sf:#282827;--bd:#454542;--bd2:#5e5e5a;--tx:#fff;--tx2:#d2d2ce;--tx3:#b0b0ab;
 --ac:#af1f24;--act:#fff;--rt:#ff7369;--fc:#ea372e;--sb:#af1f24;--st:#fff;--tt:uppercase;--ts:.1em;--scrim:rgba(0,0,0,.55);--sh:0 12px 40px rgba(0,0,0,.5);--ok:#1f7a3a;--warn:#af1f24;
+--cb:#ea372e;--ct:#fff;--ce:none;
 --r:8px;--rl:11px;--ease:cubic-bezier(.23,1,.32,1);
 --font:"Sweet Sans Pro","Sweet Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 --head:"Friz Quadrata Pro","Friz Quadrata BT","Friz Quadrata",Georgia,serif;
 font-family:var(--font);font-size:14.5px;line-height:1.4;color:var(--tx);color-scheme:dark;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 .shub[data-theme=workshop]{--g:#fff;--bg:#f5f4f0;--bg2:#eceae4;--sf:#fff;--bd:#d4d2c8;--bd2:#b8b6ac;--tx:#1a1a18;--tx2:#5a5a54;--tx3:#6f6f68;
---ac:#1a1a18;--act:#f5f4f0;--rt:#b91c1c;--fc:#2563eb;--sb:#eff6ff;--st:#1d4ed8;--tt:none;--ts:.02em;--scrim:rgba(26,26,24,.35);--sh:0 12px 40px rgba(0,0,0,.18);--ok:#15803d;--warn:#b91c1c;--r:6px;--rl:10px;color-scheme:light}
+--ac:#1a1a18;--act:#f5f4f0;--rt:#b91c1c;--fc:#2563eb;--sb:#eff6ff;--st:#1d4ed8;--tt:none;--ts:.02em;--scrim:rgba(26,26,24,.35);--sh:0 12px 40px rgba(0,0,0,.18);--ok:#15803d;--warn:#b91c1c;--r:6px;--rl:10px;color-scheme:light;
+--cb:#fffbeb;--ct:#b45309;--ce:inset 0 0 0 1px #b45309}
 .shub :is(${TAGS}){all:unset;box-sizing:border-box}
 .shub :is(${BLOCK}){display:block}
 .shub [hidden]{display:none!important}
@@ -250,6 +307,8 @@ font-family:var(--font);font-size:14.5px;line-height:1.4;color:var(--tx);color-s
 .shub .shub-app{display:grid;justify-items:center;align-content:start;gap:6px;padding:12px 4px 10px;min-height:84px;border-radius:var(--r);color:var(--tx2);cursor:pointer;text-align:center;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
 .shub .shub-app:hover{background:var(--bg);color:var(--tx)}
 .shub .shub-app[aria-current=page]{background:var(--bg2);color:var(--tx);font-weight:600}
+.shub .shub-app{position:relative}
+.shub .shub-app-n{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--cb);color:var(--ct);box-shadow:var(--ce);font-size:11px;font-weight:700;line-height:18px;font-variant-numeric:tabular-nums;text-align:center}
 .shub .shub-foot{display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:10px;border-top:1px solid var(--bd)}
 .shub .shub-who{flex:1;min-width:0;display:grid}
 .shub .shub-who b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -750,9 +809,15 @@ export function createImpl() {
     const tiles = reg.tilesFor(n.apps, { master: n.master, current, joined: p?.joined() ?? null, demo: Boolean(p?.demo) });
     mount();
 
-    const links = tiles.map((t) => h('a', {
-      class: 'shub-app', href: t.href, title: t.title, 'aria-current': t.current ? 'page' : null,
-    }, icon(t.icon, 24), h('span', {}, t.short)));
+    // Each app's own count on its icon, the app this page belongs to included.
+    const counts = ctx.counts?.() ?? {};
+    const links = tiles.map((t) => {
+      const c = counts[t.id] ?? 0;
+      return h('a', {
+        class: 'shub-app', href: t.href, title: t.title, 'aria-current': t.current ? 'page' : null,
+        'aria-label': c ? `${t.title}, ${c} waiting` : null,
+      }, icon(t.icon, 24), c ? h('span', { class: 'shub-app-n', 'aria-hidden': 'true' }, c > 99 ? '99+' : String(c)) : null, h('span', {}, t.short));
+    });
     const home = h('a', { class: 'shub-home', href: new URL('../../', import.meta.url).pathname }, icon('home', 18), 'The hub');
     const node = h('div', { class: 'shub-pop', role: 'dialog', 'aria-label': 'Apps' },
       h('nav', { class: 'shub-grid', 'aria-label': 'Your apps' }, links),
@@ -811,10 +876,261 @@ export function createImpl() {
     }
   }
 
+  // ---------------------------------------------------------- counts, pop-ups
+  //
+  // ONE TAB PER BROWSER CHECKS. Every Stella app is on the same site, so they
+  // share one lock (navigator.locks): on a desk PC the tab holding it asks each
+  // app that offers a count, every countEvery minutes, and writes the answers
+  // where every tab draws them from (hub.js). A tab coming on screen while the
+  // checker has been quiet for TAKE_OVER (Edge puts background tabs to sleep)
+  // takes the lock over. A phone or an iPad holds no lock and runs no timer:
+  // it asks when a page opens or comes back on screen, at most every
+  // PHONE_EVERY, and never pops up (iOS has no pop-ups for a web page).
+  //
+  // ASKING AN APP is what the hub page does for a card: the person's key, a
+  // sign-in to that app's project in memory (the page's own session is never
+  // touched), Firestore Lite, and the app's own count(). Nothing is asked of a
+  // login whose role the app does not count, so the floor costs nothing.
+
+  const MIN = 60 * 1000;
+  const COUNT_MS = 15000;             // one app's count, its sign-in included
+  const PHONE_EVERY = 5 * MIN;
+  const TAKE_OVER = 3 * MIN;
+  const DEMO_EVERY = 10000;           // the demo checks every ten seconds, to be watched
+  const LOCK = 'stella.hub.counts';
+  const POPUPS = 'stella.hub.popups'; // 'off' on a PC whose person said no (the hub's cog menu)
+  const SEEN = (uid) => `stella.hub.seen.${uid}`;
+
+  let counting = false;
+  let leading = false;
+  let queued = false;
+  let busy = false;
+  let timer = null;
+  let lastRun = 0;
+  let every = MIN;
+  const mods = new Map();             // project -> its card module (or null: no count there)
+  const lines = new Map();            // project -> { uid, refused, pauseUntil, warned }
+
+  const local = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* a private window keeps nothing */ } },
+  };
+
+  /** A desk PC: a mouse, and not an iPad (which says it is a Mac). */
+  function onDesk() {
+    try {
+      const ipad = navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent);
+      return !ipad && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    } catch { return false; }
+  }
+
+  /** The apps this person has a count in, with each one's module: [{ t, mod, every }]. */
+  async function counted(n) {
+    const reg = await registry();
+    const demo = !HUB_CONFIG.apiKey;
+    const p = demo ? await provider() : null;
+    const out = [];
+    for (const t of reg.tilesFor(n.apps, { master: n.master, joined: p?.joined() ?? null, demo })) {
+      if (!t.joined || t.own) continue;
+      let mod = mods.get(t.id);
+      if (mod === undefined) {
+        try {
+          mod = demo
+            ? ((await import(here('../../js/fake.js'))).DEMO_COUNTS?.[t.id] ?? null)
+            : (reg.PROJECTS[t.id]?.card ? await import(reg.PROJECTS[t.id].card) : null);
+          mods.set(t.id, mod);
+        } catch { continue; }          // its file could not be fetched: next time
+      }
+      if (typeof mod?.count !== 'function') continue;
+      if (Array.isArray(mod.countFor) && !mod.countFor.includes(t.role)) continue;
+      out.push({ t, mod, every: Math.min(15, Math.max(1, Math.round(Number(mod.countEvery) || 1))) });
+    }
+    return out;
+  }
+
+  /** That app's database, signed in as this person with their key, in memory. */
+  async function appDb(t, n, line) {
+    const [{ initializeApp, getApps }, fa, fs, reg, p] = await Promise.all([
+      import(`${SDK}/firebase-app.js`), import(`${SDK}/firebase-auth.js`), import(`${SDK}/firebase-firestore-lite.js`), registry(), provider(),
+    ]);
+    if (p.current()?.uid !== n.uid) throw Object.assign(new Error('Not signed in to the hub in this browser'), { code: 'no-hub' });
+    const name = `stella-hub:count:${t.id}`;
+    let a = getApps().find((x) => x.name === name);
+    if (!a) {
+      a = initializeApp(reg.PROJECTS[t.id].config, name);
+      fa.initializeAuth(a, { persistence: fa.inMemoryPersistence });
+    }
+    const au = fa.getAuth(a);
+    if (au.currentUser && line.uid !== n.uid) await fa.signOut(au);   // somebody else signed in here since
+    if (!au.currentUser) {
+      const k = await p.readKey(n.uid, t.id);
+      if (!k?.k) { line.refused = true; throw Object.assign(new Error('No key for that app'), { code: 'not-linked' }); }
+      let last = null;
+      for (const password of [k.k, k.next]) {
+        if (!password) continue;
+        try { await within(SIGN_IN_MS, fa.signInWithEmailAndPassword(au, tidy(k.email) || n.email, password)); last = null; break; }
+        catch (e) { last = e; if (unsure(e)) throw e; }
+      }
+      // Refused: left alone until the page is opened again, so Firebase never locks the person out.
+      if (last || !au.currentUser) { line.refused = true; throw last ?? new Error('Refused'); }
+      line.uid = n.uid;
+    }
+    return { db: fs.getFirestore(a), fs };
+  }
+
+  /**
+   * Ask every app with a count once, store the answers, and pop up what is
+   * new. `pops` only on a desk PC. Returns how long until the next check.
+   */
+  async function checkCounts({ pops = false } = {}) {
+    if (busy) return every;
+    const n = ctx.note();
+    if (n.kind !== 'user') return every;
+    busy = true;
+    const demo = !HUB_CONFIG.apiKey;
+    try {
+      const list = await counted(n);
+      const prev = ctx.countsDoc?.() ?? { apps: {} };
+      const now = Date.now();
+      let seen = {};
+      try { seen = JSON.parse(local.get(SEEN(n.uid)) ?? '{}') ?? {}; } catch { seen = {}; }
+      const apps = {};
+      const popping = [];
+      await Promise.all(list.map(async ({ t, mod, every: mins }) => {
+        const line = lines.get(t.id) ?? {};
+        lines.set(t.id, line);
+        if (line.uid && line.uid !== n.uid) { line.refused = false; line.pauseUntil = 0; }
+        const keep = () => { if (prev.apps?.[t.id]) apps[t.id] = prev.apps[t.id]; };   // its last count, until it goes stale
+        if (line.refused || (line.pauseUntil && now < line.pauseUntil)) { keep(); return; }
+        try {
+          const got = tidyCount(await within(COUNT_MS, (async () => {
+            const io = demo ? {} : await appDb(t, n, line);
+            return mod.count({ ...io, email: n.email, role: t.role });
+          })()));
+          if (!got) throw new Error('Its count gave nothing the hub can use');
+          apps[t.id] = { n: got.n, at: now };
+          if (!pops) return;
+          const fresh = freshItems(seen[t.id], got.items, now, demo ? 3 * DEMO_EVERY : Math.max(10, mins * 2 + 1) * MIN);
+          seen[t.id] = fresh.seen;
+          if (fresh.pop.length) popping.push({ t, items: fresh.pop, many: got.many });
+        } catch (e) {
+          if (String(e?.code ?? '').includes('too-many')) line.pauseUntil = now + 30 * MIN;
+          keep();
+          if (!line.warned) { line.warned = true; console.warn(`[hub] ${t.title}: its count could not be read.`, e?.message ?? e); }
+        }
+      }));
+      every = demo ? DEMO_EVERY : (list.length ? Math.min(...list.map((x) => x.every)) * MIN : 5 * MIN);
+      // Written even when nothing counts: `at` tells the other tabs this one is still checking, and `every` how often.
+      ctx.writeCounts({ v: 1, uid: n.uid, at: now, every, apps });
+      if (pops) {
+        local.set(SEEN(n.uid), JSON.stringify(seen));
+        for (const x of popping) popUp(x);
+      }
+      return every;
+    } finally {
+      busy = false;
+      lastRun = Date.now();
+    }
+  }
+
+  /** Is this page one of that app's own? Then a pop-up for it just brings this tab forward. */
+  function onAppPage(t) {
+    try {
+      const home = new URL(t.href, location.origin);
+      if (home.pathname.startsWith('/lab/')) return new URLSearchParams(location.search).get('app') === t.id;   // the demo's stand-in
+      const root = home.pathname.replace(/[^/]*$/, '');
+      return root !== '/' && location.pathname.startsWith(root);
+    } catch { return false; }
+  }
+
+  /** Is a pop-up allowed here? Edge's permission, and the person has not turned them off on this PC. */
+  const popupsOn = () => typeof Notification === 'function' && Notification.permission === 'granted' && local.get(POPUPS) !== 'off';
+
+  /** One pop-up per new item; three or more at once, one for them all. A click opens the app at the item. */
+  function popUp({ t, items, many }) {
+    if (!popupsOn()) return;
+    const icon = new URL('../../images/brand/stella-icon.png', import.meta.url).href;
+    const show = (title, body, href, tag) => {
+      try {
+        const pop = new Notification(title, { body, tag, icon });
+        pop.onclick = (e) => {
+          e?.preventDefault?.();
+          window.focus();
+          if (!onAppPage(t)) window.open(href || t.href, '_blank');
+          pop.close();
+        };
+      } catch { /* a browser that only lets a service worker pop up: none here */ }
+    };
+    if (items.length >= 3) {
+      // One line each for the first two, then how many more: the title already says what they are.
+      const lines = items.slice(0, 2).map((i) => i.body || i.title);
+      lines.push(items.length > 3 ? `and ${items.length - 2} more` : (items[2].body || items[2].title));
+      show(many ? many.replace('{n}', String(items.length)) : `${items.length} new in ${t.title}`,
+        lines.join('\n'), t.href, `stella-hub:${t.id}:many`);
+    } else {
+      for (const i of items) show(i.title, i.body, i.href, `stella-hub:${t.id}:${i.id}`);
+    }
+  }
+
+  async function tick() {
+    clearTimeout(timer);
+    timer = null;
+    if (!leading) return;
+    let wait = every;
+    try { wait = await checkCounts({ pops: true }); } catch { wait = every; }
+    if (leading) timer = setTimeout(tick, wait);
+  }
+
+  /** Wait in line for the lock, or (`steal`) take it from a tab that has gone quiet. */
+  function lead(steal) {
+    if (!steal && queued) return;
+    if (!steal) queued = true;
+    navigator.locks.request(LOCK, { steal }, () => {
+      if (!steal) queued = false;
+      if (leading) return undefined;  // already the checker: let this one go
+      leading = true;
+      tick();
+      return new Promise(() => {});   // held for as long as this tab is open
+    }).catch((e) => {
+      if (!steal) queued = false;
+      // Taken over by a tab on screen: stop, and wait in line again.
+      if (e?.name === 'AbortError' && leading) { leading = false; clearTimeout(timer); timer = null; }
+      lead(false);
+    });
+  }
+
+  /** Start looking after the counts on this page. Once per page; hub.js calls it when the page is idle. */
+  function watchCounts() {
+    if (counting || typeof window === 'undefined') return;
+    counting = true;
+    const doc = () => ctx.countsDoc?.() ?? null;
+    const age = () => Date.now() - (doc()?.at ?? 0);
+    // Quiet for longer than this, the checker has gone (closed, or asleep): its next tick would have come long before.
+    const gone = () => Math.max(HUB_CONFIG.apiKey ? TAKE_OVER : 3 * DEMO_EVERY, 2 * (doc()?.every ?? 0) + MIN);
+    if (!onDesk() || !navigator.locks) {
+      const maybe = () => { if (age() > (HUB_CONFIG.apiKey ? PHONE_EVERY : DEMO_EVERY)) checkCounts().catch(() => {}); };
+      maybe();
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybe(); });
+      return;
+    }
+    lead(false);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (leading) { if (Date.now() - lastRun > 30000) tick(); return; }
+      if (age() > gone()) lead(true);
+    });
+  }
+
   // ---------------------------------------------------------------------- api
 
   return {
     attach(context) { ctx = context; },
+    watchCounts,
+    /** For the hub page's demo and its tests: one check now. */
+    checkCounts,
+    /** Is this the tab that checks the counts? (For looking at it from the console.) */
+    checking: () => leading,
+    popupsOn,
     confirmPassword,
     session,
     signInScreen,

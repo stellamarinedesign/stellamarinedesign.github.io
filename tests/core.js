@@ -90,7 +90,10 @@ function fakeDoc() {
       tag, children: [], attrs: {}, listeners: {}, className: '', id: '',
       setAttribute(k, v) { n.attrs[k] = v; },
       addEventListener(k, fn) { n.listeners[k] = fn; },
-      append(...c) { n.children.push(...c); },
+      append(...c) { for (const x of c) x.parent = n; n.children.push(...c); },
+      remove() { if (n.parent) n.parent.children = n.parent.children.filter((x) => x !== n); n.parent = null; },
+      classes: new Set(),
+      classList: { add: (c) => n.classes.add(c), remove: (c) => n.classes.delete(c) },
       set textContent(v) { if (v === '') n.children = []; n._text = v; },
       get textContent() { return n._text ?? ''; },
       set innerHTML(v) { n._html = v; },
@@ -115,7 +118,10 @@ function setupEnv({ note = null, impl = null, loadFails = false, now = T0, onlin
     time: now,
     get: (k) => (store.has(k) ? store.get(k) : null),
     set: (k, v) => { store.set(k, v); },
-    watch: (k, cb) => { env.fireStorage = cb; },
+    watchers: {},
+    // Another tab wrote this key: env.fire(key). env.fireStorage() is the note's.
+    watch: (k, cb) => { (env.watchers[k] ??= []).push(cb); if (k === NOTE) env.fireStorage = cb; },
+    fire: (k) => { for (const cb of env.watchers[k] ?? []) cb(); },
     now: () => env.time,
     online: () => online,
     idle: (fn) => { idle.push(fn); },
@@ -443,6 +449,95 @@ export async function coreTests({ test, expect, ok, setGroup }) {
     env.store.set(NOTE, outNote());
     env.fireStorage();
     expect(slot.children.length, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  setGroup('the count on the switcher');
+  const COUNTS = 'stella.hub.counts';
+  const two = () => userNote({ apps: { a: 'manager', b: 'floor', c: 'lead' } });
+  const countsOf = (apps, { uid = 'u1', at = T0 } = {}) => JSON.stringify({
+    v: 1, uid, at, every: 60000, apps: Object.fromEntries(Object.entries(apps).map(([pid, n]) => [pid, { n, at }])),
+  });
+  const badgeOf = (slot) => slot.children[0]?.children.find((c) => c.className === 'shub-sw-n') ?? null;
+  await test('the button carries what is waiting in the person\'s OTHER apps, and says so', () => {
+    const env = setupEnv({ note: two(), impl: fakeImpl() });
+    env.store.set(COUNTS, countsOf({ a: 2, b: 3, c: 0 }));
+    const slot = slotOf(env);
+    makeHub(env).switcher(slot, { current: 'a' });
+    expect(badgeOf(slot)?._text, '3', 'b only: a is this page\'s own app');
+    expect(slot.children[0].attrs['aria-label'], 'Apps, 3 waiting');
+    expect(badgeOf(slot).attrs['aria-hidden'], 'true');
+    // On the hub page (no current app), all of them.
+    const hubPage = slotOf(env);
+    makeHub(env).switcher(hubPage);
+    expect(badgeOf(hubPage)._text, '5');
+  });
+  await test('more than 99 is drawn 99+, and the real number is heard', () => {
+    const env = setupEnv({ note: two(), impl: fakeImpl() });
+    env.store.set(COUNTS, countsOf({ b: 140 }));
+    const slot = slotOf(env);
+    makeHub(env).switcher(slot, { current: 'a' });
+    expect(badgeOf(slot)._text, '99+');
+    expect(slot.children[0].attrs['aria-label'], 'Apps, 140 waiting');
+  });
+  await test('nothing is drawn for no counts, someone else\'s, stale ones, or an app the person no longer has', () => {
+    for (const counts of [null, countsOf({ b: 3 }, { uid: 'u2' }), countsOf({ b: 3 }, { at: T0 - 16 * 60000 }), countsOf({ gone: 4 })]) {
+      const env = setupEnv({ note: two(), impl: fakeImpl() });
+      if (counts) env.store.set(COUNTS, counts);
+      const slot = slotOf(env);
+      makeHub(env).switcher(slot, { current: 'a' });
+      expect(badgeOf(slot), null);
+      expect(slot.children[0].attrs['aria-label'], 'Apps');
+    }
+  });
+  await test('another tab\'s new counts redraw it in place: up with one pulse, and away at nothing', () => {
+    const env = setupEnv({ note: two(), impl: fakeImpl() });
+    env.store.set(COUNTS, countsOf({ b: 1 }));
+    const slot = slotOf(env);
+    makeHub(env).switcher(slot, { current: 'a' });
+    const button = slot.children[0];
+    expect(badgeOf(slot)._text, '1');
+    ok(!badgeOf(slot).classes.has('shub-sw-up'), 'no pulse for the number the page opens with');
+    env.store.set(COUNTS, countsOf({ b: 2 }));
+    env.fire(COUNTS);
+    ok(slot.children[0] === button, 'the same button, not a new one');
+    ok(badgeOf(slot).classes.has('shub-sw-up'), 'it went up: one pulse');
+    env.store.set(COUNTS, countsOf({ b: 0 }));
+    env.fire(COUNTS);
+    expect(badgeOf(slot), null);
+    expect(button.attrs['aria-label'], 'Apps');
+  });
+  await test('kept when the button is drawn again (a sign-in change)', () => {
+    const env = setupEnv({ note: two(), impl: fakeImpl() });
+    env.store.set(COUNTS, countsOf({ b: 4 }));
+    const slot = slotOf(env);
+    makeHub(env).switcher(slot, { current: 'a' });
+    env.fireStorage();
+    expect(badgeOf(slot)._text, '4');
+  });
+  await test('the tab that checks writes them through the core: this tab redraws, and the hub page hears, zeros included', async () => {
+    const impl = fakeImpl();
+    const env = setupEnv({ note: two(), impl });
+    const hub = makeHub(env);
+    const slot = slotOf(env);
+    hub.switcher(slot, { current: 'a' });
+    const heard = [];
+    hub._counts((c) => heard.push(c));
+    await hub._impl();
+    impl.ctx.writeCounts(JSON.parse(countsOf({ b: 2, c: 0 })));
+    expect(badgeOf(slot)._text, '2');
+    expect(heard, [{ b: 2, c: 0 }]);
+    expect(impl.ctx.counts(), { b: 2 });
+    expect(impl.ctx.countsDoc().every, 60000);
+  });
+  await test('looking after the counts starts once the page is idle, after the menu\'s code', async () => {
+    const impl = fakeImpl();
+    impl.watchCounts = () => impl.calls.push('counts');
+    const env = setupEnv({ note: two(), impl });
+    makeHub(env).switcher(slotOf(env), { current: 'a' });
+    expect(impl.calls, []);
+    await env.runIdle();
+    expect(impl.calls, ['warm', 'counts']);
   });
 
   // -------------------------------------------------------------------------

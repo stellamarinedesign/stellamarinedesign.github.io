@@ -37,6 +37,13 @@
 // person read an app's data is that app's own Firebase session and its rules;
 // all the note decides is whether this file troubles the network.
 //
+// THE COUNTS (localStorage `stella.hub.counts`, added 9 Dec) are NOT the note:
+// { v, uid, at, every, apps: { projectId: { n, at } } }, what is waiting for the
+// person in each app that offers a count (its card file's `count` export).
+// hub-impl.js writes them from one tab per browser; this file draws their
+// total on the switcher's button. No app does anything to show them, and a
+// copy of this file from before them simply draws none.
+//
 // WHAT connect() ANSWERS (`state`):
 //   in           the app is signed in as the hub's person: carry on
 //   legacy       the app is signed in and this device has never met the hub,
@@ -47,12 +54,16 @@
 //                (typing their old password for the app once) did not take
 //   unreachable  the hub could not be reached; `legacy` was called if given
 
-const BUILD = '2026-12-04.1';
+const BUILD = '2026-12-09.1';
 const CHANNEL = 'v1';
 const NOTE = 'stella.hub.session';
 const CHANNEL_KEY = 'stella.hub.channel';
 const SHELL_KEY = 'stella.hub.shell';
+const COUNTS = 'stella.hub.counts';
 const DAY = 24 * 60 * 60 * 1000;
+// A count nobody has refreshed for this long is not drawn: the tab that
+// checks has gone, and an old number would be a wrong one.
+const COUNT_STALE = 15 * 60 * 1000;
 
 const tidy = (e) => String(e ?? '').trim().toLowerCase();
 const iso = (ms) => new Date(ms).toISOString();
@@ -80,6 +91,35 @@ export function readNote(raw) {
 
 const publicMe = (n) => (n.kind === 'user' ? { uid: n.uid, email: n.email, name: n.name, apps: { ...n.apps }, master: n.master } : null);
 
+/** The counts as stored, for this person, or null. */
+export function countsDoc(raw, uid) {
+  let v = null;
+  try { v = JSON.parse(raw ?? 'null'); } catch { v = null; }
+  if (!v || typeof v !== 'object' || !uid || v.uid !== uid) return null;
+  const at = Number(v.at);
+  const every = Number(v.every);
+  const apps = v.apps && typeof v.apps === 'object' && !Array.isArray(v.apps) ? v.apps : {};
+  return { at: Number.isFinite(at) ? at : 0, every: Number.isFinite(every) && every > 0 ? every : 0, apps };
+}
+
+/**
+ * What is waiting in each app, for this person: { projectId: n }, 999 at
+ * most, fresh counts only. Above 0 only, unless `zeros` (the hub page, which
+ * reads a card again when its app's count changes, down to nothing included).
+ */
+export function readCounts(raw, uid, now, { zeros = false } = {}) {
+  const d = countsDoc(raw, uid);
+  const out = {};
+  if (!d) return out;
+  for (const [pid, c] of Object.entries(d.apps)) {
+    const n = Math.floor(Number(c?.n));
+    const at = Number(c?.at);
+    if (!Number.isFinite(n) || n < 0 || (n === 0 && !zeros)) continue;
+    if (Number.isFinite(at) && now - at < COUNT_STALE && at - now < COUNT_STALE) out[pid] = Math.min(n, 999);
+  }
+  return out;
+}
+
 /** Was that a refusal by the rules (as opposed to no connection)? */
 const refused = (e) => e?.status === 403 || String(e?.code ?? '').includes('permission-denied');
 /** Is this failure about the connection or about being asked to wait, rather than about the password? */
@@ -93,7 +133,18 @@ const SWITCHER_CSS = '.shub-sw{all:unset;box-sizing:border-box;display:inline-fl
   + '.shub-sw:focus-visible{outline:2px solid var(--focus,#ea372e);outline-offset:2px}'
   + '.shub-sw[aria-expanded="true"]{background:rgba(127,127,127,.3)}'
   + '.shub-sw:active{transform:scale(.97)}'
-  + '@media (pointer:coarse){.shub-sw{width:44px;height:44px}}';
+  + '@media (pointer:coarse){.shub-sw{width:44px;height:44px}}'
+  // What is waiting in the person's other apps: pinned over the corner, so it never moves the header.
+  + '.shub-sw{position:relative}'
+  + '.shub-sw-n{all:unset;box-sizing:border-box;position:absolute;top:-3px;right:-5px;min-width:18px;height:18px;padding:0 5px;'
+  + 'border-radius:9px;background:var(--count-bg,#ea372e);color:var(--count-text,#fff);font:700 11px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;'
+  + 'font-variant-numeric:tabular-nums;text-align:center;pointer-events:none}'
+  // The light theme's count is amber on a pale fill: an edge makes it a bubble (DESIGN.md, the count bubble).
+  + ':root[data-theme=workshop] .shub-sw-n{box-shadow:inset 0 0 0 1px var(--count-text,#b45309)}'
+  // One pulse when the number goes up, never a loop.
+  + '.shub-sw-n.shub-sw-up{animation:shub-sw-up 200ms cubic-bezier(.23,1,.32,1)}'
+  + '@keyframes shub-sw-up{50%{transform:scale(1.2)}}'
+  + '@media (prefers-reduced-motion:reduce){.shub-sw-n.shub-sw-up{animation:none}.shub-sw:active{transform:none}}';
 const GRID_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false">'
   + [5, 12, 19].map((y) => [5, 12, 19].map((x) => `<circle cx="${x}" cy="${y}" r="1.9"/>`).join('')).join('') + '</svg>';
 
@@ -108,6 +159,7 @@ export function makeHub(env) {
   let warmed = false;
   const listeners = new Set();
   const switchers = new Set();
+  const countListeners = new Set();
 
   const note = () => readNote(env.get(NOTE));
 
@@ -120,6 +172,68 @@ export function makeHub(env) {
     if (watching) return;
     watching = true;
     env.watch(NOTE, changed);                 // another tab signed in or out
+    env.watch(COUNTS, countsChanged);         // the tab that checks wrote new counts
+  }
+
+  // ------------------------------------------------------------------- counts
+
+  /** The person's counts: { projectId: n }. */
+  function counts() {
+    const n = note();
+    return n.kind === 'user' ? readCounts(env.get(COUNTS), n.uid, env.now()) : {};
+  }
+  /** The total waiting in this person's apps other than `current`. */
+  function waiting(current) {
+    const n = note();
+    if (n.kind !== 'user') return 0;
+    return Object.entries(counts())
+      .filter(([pid]) => pid !== current && Object.prototype.hasOwnProperty.call(n.apps, pid))
+      .reduce((sum, [, c]) => sum + c, 0);
+  }
+  function countsChanged() {
+    for (const s of switchers) paintCount(s);
+    if (!countListeners.size) return;
+    const n = note();
+    const now = n.kind === 'user' ? readCounts(env.get(COUNTS), n.uid, env.now(), { zeros: true }) : {};
+    for (const cb of [...countListeners]) { try { cb(now); } catch { /* one listener's fault is not the others' */ } }
+  }
+  /** From hub-impl.js, the tab that checks: store them, and every tab redraws (this one directly, the others by the storage event). */
+  function writeCounts(v) {
+    env.set(COUNTS, JSON.stringify(v));
+    countsChanged();
+  }
+
+  /** The number on a drawn switcher button, kept as it is unless it has changed. One pulse when it goes up. */
+  function paintCount(s) {
+    const b = s.button;
+    const d = env.doc?.();
+    if (!b || !d) return;
+    const total = waiting(s.current);
+    if (total > 0) {
+      if (!s.badge) {
+        s.badge = d.createElement('span');
+        s.badge.className = 'shub-sw-n';
+        s.badge.setAttribute('aria-hidden', 'true');
+        b.append(s.badge);
+      }
+      s.badge.textContent = total > 99 ? '99+' : String(total);
+      b.setAttribute('aria-label', `Apps, ${total} waiting`);
+      b.title = `Apps: ${total} waiting`;
+      if (s.total !== null && total > s.total) pulse(s.badge);
+    } else {
+      s.badge?.remove();
+      s.badge = null;
+      b.setAttribute('aria-label', 'Apps');
+      b.title = 'Apps';
+    }
+    s.total = total;
+  }
+  function pulse(n) {
+    if (!n.classList) return;
+    n.classList.remove('shub-sw-up');
+    void n.offsetWidth;                       // start again if it is still pulsing
+    n.classList.add('shub-sw-up');
+    n.addEventListener('animationend', () => n.classList.remove('shub-sw-up'), { once: true });
   }
   function writeUser(u) {
     const now = iso(env.now());
@@ -137,7 +251,13 @@ export function makeHub(env) {
   function impl() {
     implPromise ??= Promise.resolve()
       .then(() => env.loadImpl())
-      .then((i) => { i.attach({ writeUser, writeOut, note, hub: api }); return i; })
+      .then((i) => {
+        i.attach({
+          writeUser, writeOut, note, hub: api, writeCounts, counts,
+          countsDoc: () => { const n = note(); return n.kind === 'user' ? countsDoc(env.get(COUNTS), n.uid) : null; },
+        });
+        return i;
+      })
       .catch((e) => { implPromise = null; throw e; });
     return implPromise;
   }
@@ -258,6 +378,9 @@ export function makeHub(env) {
     // Not in a panel either: it is open for one job, and switching app inside it would lose the way back.
     const show = n.kind === 'user' && Object.keys(n.apps).length >= 2 && !inAppIcon() && !inPanel();
     s.slot.textContent = '';
+    s.button = null;
+    s.badge = null;
+    s.total = null;
     if (!show) return;
     if (!d.getElementById('shub-sw-css')) {
       const st = d.createElement('style');
@@ -278,6 +401,8 @@ export function makeHub(env) {
       catch { /* the hub cannot be reached: the button simply does nothing */ }
     });
     s.slot.append(b);
+    s.button = b;
+    paintCount(s);
     warmSwitcher();
   }
 
@@ -285,11 +410,17 @@ export function makeHub(env) {
    * The menu's code and its list of apps, fetched once the page is idle, so the
    * first press has only to draw. Files from this site: nothing is asked of
    * Firebase, and no SDK is loaded. If it fails, the press fetches them.
+   * Then the counts are looked after (hub-impl.js, watchCounts): Firebase is
+   * loaded only if one of the person's apps offers a count for their role.
    */
   function warmSwitcher() {
     if (warmed) return;
     warmed = true;
-    env.idle(async () => { try { await (await impl()).warm?.(); } catch { /* the press tries again */ } });
+    env.idle(async () => {
+      let i;
+      try { i = await impl(); await i.warm?.(); } catch { return; /* the press tries again */ }
+      try { i.watchCounts?.(); } catch { /* no counts: the button is drawn without one */ }
+    });
   }
 
   /**
@@ -358,6 +489,8 @@ export function makeHub(env) {
     /** For the hub page and the tests: the implementation, loaded. */
     _impl: impl,
     _note: note,
+    /** For the hub page: called with { projectId: n } (fresh counts, 0 included) whenever they change, in this tab or another. Not for apps. */
+    _counts(cb) { countListeners.add(cb); watch(); return () => countListeners.delete(cb); },
   };
   return api;
 }

@@ -295,7 +295,7 @@ export function saveDemo() {
 }
 
 export function resetDemo() {
-  try { globalThis.localStorage?.removeItem(DEMO_KEY); } catch { /* nothing kept */ }
+  try { globalThis.localStorage?.removeItem(DEMO_KEY); globalThis.localStorage?.removeItem(ORDERS_KEY); } catch { /* nothing kept */ }
   globalThis.__stellaHubDemo = null;
   return demo();
 }
@@ -362,6 +362,84 @@ export function demoProvider() {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---------------------------------------------------------------------------
+// demo orders: what material ordering's card and count read in the demo
+// ---------------------------------------------------------------------------
+//
+// Kept on their own in localStorage and read afresh each time, so an order
+// added from one tab (lab/app.html, "Add an invented order") reaches the tab
+// that checks the counts, and the card, without a reload.
+
+const ORDERS_KEY = 'stella.hub.demo.orders';
+const HOUR = 60 * 60 * 1000;
+const MORE = [
+  ['Cutting discs, 1 box', 'Grinding'],
+  ['316 flat bar, 4 lengths', 'Fabrication bay'],
+  ['Hydraulic hose, 2 m', 'Assembly'],
+  ['Grey paint, 4 L', 'Paint shop'],
+];
+
+/** The demo's waiting orders, oldest first: { id, what, where, at }. */
+export function demoOrders(now = Date.now()) {
+  try {
+    const v = JSON.parse(globalThis.localStorage?.getItem(ORDERS_KEY) ?? 'null');
+    if (Array.isArray(v)) return v;
+  } catch { /* started again below */ }
+  const start = [
+    { id: 'ORD-DEMO-001', what: 'Welding wire, 3 spools', where: 'Fabrication bay', at: now - 26 * HOUR },
+    { id: 'ORD-DEMO-002', what: 'M12 bolts, 1 box', where: 'Assembly', at: now - 2 * HOUR },
+    { id: 'ORD-DEMO-003', what: '6 mm plate, 2 sheets', where: 'Fabrication bay', at: now - HOUR * (2 / 3) },
+  ];
+  try { globalThis.localStorage?.setItem(ORDERS_KEY, JSON.stringify(start)); } catch { /* a private window forgets */ }
+  return start;
+}
+
+/** A new invented order from the floor, for watching the count go up and a pop-up arrive. */
+export function addDemoOrder(now = Date.now()) {
+  const list = demoOrders(now);
+  const n = list.length + 1;
+  const [what, where] = MORE[(n - 4 + MORE.length * 10) % MORE.length];
+  const order = { id: `ORD-DEMO-${String(n).padStart(3, '0')}`, what, where, at: now };
+  list.push(order);
+  try { globalThis.localStorage?.setItem(ORDERS_KEY, JSON.stringify(list)); } catch { /* a private window forgets */ }
+  return order;
+}
+
+/** That order emailed (the stand-in's email job): it is no longer waiting. */
+export function doneDemoOrder(id) {
+  const list = demoOrders().filter((o) => o.id !== id);
+  try { globalThis.localStorage?.setItem(ORDERS_KEY, JSON.stringify(list)); } catch { /* a private window forgets */ }
+}
+
+function ago(at, now = Date.now()) {
+  const m = Math.max(0, Math.round((now - at) / 60000));
+  if (m < 1) return 'Just now';
+  if (m < 60) return `${m} min ago`;
+  if (m < 24 * 60) return `${Math.round(m / 60)} h ago`;
+  return m < 48 * 60 ? 'Yesterday' : `${Math.round(m / (24 * 60))} d ago`;
+}
+
+/** What an app's count() would return (its card file's `count` export), per project. */
+export const DEMO_COUNTS = {
+  [ORDERING]: {
+    countFor: ['manager'],
+    countEvery: 1,
+    async count() {
+      const list = demoOrders();
+      return {
+        n: list.length,
+        many: '{n} new orders waiting',
+        items: [...list].sort((a, b) => b.at - a.at).map((o) => ({
+          id: o.id,
+          title: 'New order waiting',
+          body: `${o.id} · ${o.what}, ${o.where}`,
+          href: `/lab/app.html?app=${ORDERING}&job=email&order=${o.id}`,
+        })),
+      };
+    },
+  },
+};
+
 /** Invented card data per project. One is slow and one fails, on purpose. */
 export const DEMO_CARDS = {
   // The stand-in app (lab/app.html) does each job in the demo: it says what it
@@ -387,18 +465,18 @@ export const DEMO_CARDS = {
   [ORDERING]: async ({ role }) => {
     await wait(1400);
     if (role !== 'manager') return null;
-    const email = (n) => `/lab/app.html?app=${ORDERING}&job=email&order=${n}`;
+    const email = (id) => `/lab/app.html?app=${ORDERING}&job=email&order=${id}`;
+    const orders = demoOrders();
+    const now = Date.now();
     return {
       title: 'Orders waiting',
-      count: 3,
+      count: orders.length,
       href: '/material-ordering/manager.html',
-      items: [
-        // Oldest first: the one that has waited longest is the one to see, and it is marked.
-        // Each opens at its email step, over the front page.
-        { title: 'Welding wire, 3 spools', sub: 'Fabrication bay', when: 'Yesterday', late: true, href: email(1), panel: true },
-        { title: 'M12 bolts, 1 box', sub: 'Assembly', when: '2 h ago', href: email(2), panel: true },
-        { title: '6 mm plate, 2 sheets', sub: 'Fabrication bay', when: '40 min ago', href: email(3), panel: true },
-      ],
+      // Oldest first: the one that has waited longest is the one to see, and it is marked.
+      // Each opens at its email step, over the front page.
+      items: orders.slice(0, 3).map((o) => ({
+        title: o.what, sub: o.where, when: ago(o.at, now), late: now - o.at >= 24 * HOUR, href: email(o.id), panel: true,
+      })),
       chart: {
         kind: 'bars', title: 'Orders this week', unit: 'orders',
         bars: [['Mon', 4], ['Tue', 7], ['Wed', 2], ['Thu', 5], ['Fri', 0], ['Sat', 0], ['Sun', 0]]

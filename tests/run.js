@@ -8,11 +8,12 @@ import * as A from '../js/access.js';
 import { PROJECTS, problems, tilesFor, homeFor } from '../js/registry.js';
 import * as L from '../js/linking.js';
 import { buildGrid, looseCount, appsFromLinks, staleLinks, claimedLinks, readLists } from '../js/matrix.js';
-import { makeWorld, addProject, addHubLogin, addAppLogin, trap, fakeHub, fakeApp, demoWorld } from '../js/fake.js';
+import { makeWorld, addProject, addHubLogin, addAppLogin, trap, fakeHub, fakeApp, demoWorld, DEMO_COUNTS } from '../js/fake.js';
 import { coreTests } from './core.js';
 import { normaliseCard, normaliseActions, normaliseChart, sitePath, loadCard, roomOf, roomFor, tidyRooms, NO_CARD } from '../js/cards.js';
 import { arrange, columns, effective, moved, toggled, tidyPrefs, HOME, tidyStart, tidyHere, startId, startTile } from '../js/tiles.js';
-import { decodeDoc } from '../core/v1/hub-impl.js';
+import { decodeDoc, tidyCount, freshItems } from '../core/v1/hub-impl.js';
+import { readCounts, countsDoc } from '../core/v1/hub.js';
 
 const results = [];
 let group = '';
@@ -1012,6 +1013,75 @@ export async function run() {
     } }), { k: 'abc', email: 'a@x.test', n: 7, on: true, links: { app: { linked: true, role: null } }, list: ['x', 1.5], none: [] });
     expect(decodeDoc({}), {});
     expect(decodeDoc(null), {});
+  });
+
+  // -------------------------------------------------------------------------
+  group = 'counts and pop-ups';
+  const MIN = 60 * 1000;
+  await test('an app\'s count is tidied: a whole number up to 999, lines with an id and a title, links on the site', () => {
+    const got = tidyCount({
+      n: 1234.7,
+      many: '{n} new orders waiting',
+      items: [
+        { id: 'A1', title: '  New   order ', body: 'Kiosk 2', href: '/material-ordering/manager.html' },
+        { id: 7, title: 'Numbered id' },
+        { id: 'A1', title: 'The same id again' },
+        { id: '', title: 'No id' },
+        { id: 'B2' },
+        { id: 'C3', title: 'Off the site', href: 'https://example.test/x' },
+        { id: 'D4', title: 'Protocol-relative', href: '//example.test/x' },
+      ],
+    });
+    expect(got.n, 999);
+    expect(got.items.map((i) => i.id), ['A1', '7', 'C3', 'D4']);
+    expect(got.items[0], { id: 'A1', title: 'New order', body: 'Kiosk 2', href: '/material-ordering/manager.html' });
+    expect([got.items[2].href, got.items[3].href], [null, null]);
+    expect(got.many, '{n} new orders waiting');
+    expect(tidyCount({ n: -3, items: 'no' }), { n: 0, items: [], many: '' });
+    expect(tidyCount({ n: 2, many: 'Lots of them' }).many, '', 'a "many" line without {n} is dropped');
+    expect(tidyCount(null), null);
+    expect(tidyCount({ items: Array.from({ length: 80 }, (_, i) => ({ id: `x${i}`, title: 't' })) }).items.length, 50);
+  });
+  await test('a pop-up only for what arrived while someone was watching', () => {
+    const items = (...ids) => ids.map((id) => ({ id, title: id }));
+    // The first look in this browser: nothing pops, everything is now seen.
+    let r = freshItems(undefined, items('a', 'b'), 10 * MIN, 3 * MIN);
+    expect([r.pop, r.seen], [[], { at: 10 * MIN, ids: ['a', 'b'] }]);
+    // One minute later, one new: it pops.
+    r = freshItems(r.seen, items('c', 'a', 'b'), 11 * MIN, 3 * MIN);
+    expect(r.pop.map((i) => i.id), ['c']);
+    // A gap longer than the watch (the PC was off overnight): the new ones are seen, silently.
+    r = freshItems(r.seen, items('d', 'e', 'c', 'a', 'b'), 11 * MIN + 3 * MIN, 3 * MIN);
+    expect(r.pop, []);
+    expect(r.seen.ids.slice(0, 3), ['d', 'e', 'c']);
+    // One that was emailed and is gone stays seen; it does not pop if it comes back.
+    r = freshItems(r.seen, items('d'), 15 * MIN, 3 * MIN);
+    r = freshItems(r.seen, items('e', 'd'), 16 * MIN, 3 * MIN);
+    expect(r.pop, []);
+    // A clock gone backwards is not "watching".
+    expect(freshItems({ at: 20 * MIN, ids: [] }, items('z'), 19 * MIN, 3 * MIN).pop, []);
+    // At most 200 ids are kept.
+    expect(freshItems({ at: 0, ids: Array.from({ length: 300 }, (_, i) => `o${i}`) }, items('n'), MIN, 3 * MIN).seen.ids.length, 200);
+  });
+  await test('the stored counts are read for this person only, and only while fresh', () => {
+    const now = 100 * MIN;
+    const raw = JSON.stringify({ v: 1, uid: 'u1', at: now, every: MIN, apps: {
+      fresh: { n: 3, at: now - MIN }, none: { n: 0, at: now }, old: { n: 5, at: now - 16 * MIN },
+      big: { n: 5000, at: now }, odd: { n: 'x', at: now }, ahead: { n: 2, at: now + 20 * MIN },
+    } });
+    expect(readCounts(raw, 'u1', now), { fresh: 3, big: 999 });
+    expect(readCounts(raw, 'u1', now, { zeros: true }), { fresh: 3, none: 0, big: 999 });
+    expect(readCounts(raw, 'u2', now), {}, 'somebody else\'s');
+    expect(readCounts('not json', 'u1', now), {});
+    expect(countsDoc(raw, 'u1').every, MIN);
+    expect(countsDoc(raw, 'u2'), null);
+  });
+  await test('the demo\'s orders give a count the core can use, for managers', async () => {
+    const c = DEMO_COUNTS['material-ordering-41851'];
+    expect(c.countFor, ['manager']);
+    const got = tidyCount(await c.count({ role: 'manager' }));
+    expect([got.n, got.items.length, got.many], [3, 3, '{n} new orders waiting']);
+    ok(got.items.every((i) => i.href?.startsWith('/lab/app.html?app=')), 'each opens the stand-in at its email step');
   });
 
   await coreTests({ test, expect, ok, failsWith, setGroup: (g) => { group = g; } });

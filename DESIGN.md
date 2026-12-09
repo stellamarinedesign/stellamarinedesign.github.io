@@ -1009,7 +1009,9 @@ small "Show older" button follows a full page.
   and focus fill it with Band and turn it White. A destructive item is Link Coral, and a
   disabled one is Muted Ash with a hint at the right that says why ("Not your own", "None
   linked"). An item may have a 16px icon in front (the others then hold its
-  place), or a tick at the right when it is the chosen one.
+  place), or a tick at the right when it is the chosen one. A switch that is not one of a set
+  ("Pop-ups on this PC", desk PCs only, between its own separators) looks the same, ticked
+  while on, and is heard as a checkbox.
 - **Heading:** plain Muted Ash meta, not capitals, because a heading here is usually an
   address. Separators are 1px Rule Grey.
 - **Keys:** the arrows move, Esc closes and gives focus back, Tab closes.
@@ -1068,6 +1070,19 @@ core's copy). The core reads the host page's theme each time it draws and wears 
   two belong together, so closer than the header's 16px), so the same control is in the same
   place everywhere, and every app a person has is a tap away even when its tile is hidden
   from their front page.
+- **Waiting count on the switcher button (2026-12-09.1):** the count bubble's colours and count
+  type, 18px tall, pinned over the button's top-right corner (3px above, 5px out) so it never
+  moves the header. It is the total of what is waiting in the person's OTHER apps (all of
+  them on the hub's own page), never more than "99+"; the button is heard as "Apps, 3 waiting".
+  Red because each one is work to do; it goes when the work is done, not when the grid is
+  opened. No number, no bubble.
+- **Waiting count in the switcher:** each app's cell carries its own bubble, the current app's
+  too, pinned just right of the top of its icon, so the label stays centred.
+- **Pop-ups (desk PCs only):** Windows' own notifications, drawn by Windows, not by us: the
+  Stella mark, the item's title over one line of what it is ("New order waiting",
+  "ORD-2026-1209-004 · Kiosk 2, 3 items"). Three or more at once are one pop-up with the count
+  in its title and the first two on their own lines. Clicking one brings the browser forward
+  and opens the item.
 - **Icons:** the browser-tab icon and the home-screen icons are square files made from the
   mark at its own shape (`images/brand/favicon.png`, `apple-touch-icon.png`, `icon-192.png`,
   `icon-512.png`), never the 267 × 150 mark itself, which a square slot stretches sideways.
@@ -1101,6 +1116,8 @@ Only things that arrive move, and they move once.
 - A button changes colour over 120ms, and shrinks to 97% while pressed.
 - A refused field shakes once over about 360ms, the one thing allowed past 300ms, because
   nobody waits on it.
+- The waiting count on the switcher button swells once over 200ms when its number goes up
+  while the page is open; never when the page opens with it, when it goes down, or in a loop.
 - While the theme changes, nothing fades: every colour changes at once.
 - All of it is on the family ease-out, `cubic-bezier(.23, 1, .32, 1)`.
 

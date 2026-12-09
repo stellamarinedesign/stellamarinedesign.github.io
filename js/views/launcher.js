@@ -34,6 +34,7 @@ import { arrange, columns, effective, moved, toggled, tidyPrefs, same, HOME, tid
 import { friendly } from '../errors.js';
 import { drawChart } from '../chart.js';
 import { openPanel } from '../panel.js';
+import { Hub } from '../../core/v1/hub.js';
 
 // The start: this browser's copy of the person's own ('' for this page, null
 // when this browser has never read it), and this device's own (an id, HOME, or
@@ -174,6 +175,24 @@ function drawTiles(view, { me, backend }, tiles, prefs) {
   stack = () => grid.replaceChildren(...columns(nodes, phone.matches ? 1 : 2).map((c) => el('div', { class: 'tile-col' }, c)));
   stack();
   view.append(grid);
+}
+
+// A CARD FOLLOWS ITS APP'S COUNT. The tab that checks the counts (the core)
+// may be this one or another; when an app's number changes, its card is read
+// again, so the lines under it match the grid's number. Only for an app with a
+// count of its own, and never while its card is being read.
+const following = new Map();          // project -> { face, t, me, backend, shown }
+let followingCounts = false;
+function followCounts() {
+  if (followingCounts) return;
+  followingCounts = true;
+  Hub._counts?.((counts) => {
+    for (const [pid, f] of following) {
+      if (!f.face.isConnected) { following.delete(pid); continue; }
+      if (!(pid in counts) || f.shown === undefined || f.face.hasAttribute('aria-busy')) continue;
+      if (counts[pid] !== f.shown) fill(f.face, f.t, f.me, f.backend, { again: true });
+    }
+  });
 }
 
 // One column on a phone (css/hub.css's own band), two from there up.
@@ -337,7 +356,11 @@ function tile(t, me, backend) {
     face,
     t.pages.length ? el('div', { class: 't-foot' }, t.pages.map((p) => el('a', { href: p.href }, p.title))) : null);
 
-  if (t.joined && !t.own && backend.hasCard(t.id)) fill(face, t, me, backend);
+  if (t.joined && !t.own && backend.hasCard(t.id)) {
+    following.set(t.id, { face, t, me, backend, shown: undefined });
+    followCounts();
+    fill(face, t, me, backend);
+  }
   return node;
 }
 
@@ -358,6 +381,8 @@ async function fill(face, t, me, backend, { again = false } = {}) {
   }
 
   const got = await loadCard(backend, t, me);
+  const f = following.get(t.id);
+  if (f?.face === face) f.shown = got.state === 'ready' ? (got.card.count ?? 0) : undefined;
   face.removeAttribute('aria-busy');
   face.classList.remove('is-reading');
   const now = roomOf(got);
