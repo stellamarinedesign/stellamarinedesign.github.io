@@ -408,6 +408,8 @@ async function fill(face, t, me, backend, { again = false } = {}) {
   // A chart under the lines, and the card's buttons at the foot of its face.
   const door = () => face.closest('.tile')?.querySelector('.tile-go')?.click();
   const chart = card.chart ? drawChart(card.chart, { open: door }) : null;
+  // A meter under the chart (or alone): one more figure, joined to the chart above it.
+  const meter = card.meter ? drawChart(card.meter) : null;
   const acts = card.actions.length
     ? el('div', { class: 't-acts' }, card.actions.map((a, i) => action(a, i, face, t, me, backend)))
     : null;
@@ -418,10 +420,10 @@ async function fill(face, t, me, backend, { again = false } = {}) {
     // (nothing on this page animates as it loads).
     put(label, card.cleared
       ? el('div', { class: 't-cleared' }, el('span', { class: 't-tick', 'aria-hidden': 'true' }, icon('check', 24)), el('p', {}, card.empty || 'Nothing waiting.'))
-      : el('div', { class: 't-quiet' }, card.empty || 'Nothing waiting.'), chart, acts);
+      : el('div', { class: 't-quiet' }, card.empty || 'Nothing waiting.'), chart, meter, acts);
     return;
   }
-  put(label, el('ul', { class: 'lines' }, card.items.map((i, n) => el('li', {}, line(i, n, face, t, me, backend)))), chart, acts);
+  put(label, el('ul', { class: 'lines' }, card.items.map((i, n) => el('li', {}, line(i, n, face, t, me, backend)))), chart, meter, acts);
 }
 
 /** Open `href` over this page for one job; once it has gone, read the card again and put the focus back. */

@@ -864,8 +864,8 @@ One app, and what is waiting in it.
 - **Card did not arrive:** one quiet line, "Not available just now.", and a small Try again
   button. A slow or broken card costs its own tile one line and nothing else.
 - **No card:** an app that supplies none is a head row and its page links.
-- **Chart** (owner, 30 Nov: "some graphics or something for stats"): at most one, under the
-  lines, 12px down over a 1px Chip Grey rule. Its own uppercase label at the left and its figure
+- **Chart** (owner, 30 Nov: "some graphics or something for stats"): at most one, and a meter
+  under it, under the lines, 12px down over a 1px Chip Grey rule. Its own uppercase label at the left and its figure
   at the right ("**5** orders · Thu": the value in body strong, the unit in Ash, the label in Muted
   Ash). Drawn from numbers in the family's blue (`--chart`, the Blue token; checked against both
   tiles for contrast and lightness), never in text. Three kinds:
@@ -877,6 +877,15 @@ One app, and what is waiting in it.
     ringed 2px in the tile's own colour; first and last labels under it.
   - **Meter:** an 8px track, rounded, in a 24% mix of the blue into the tile, filled with the
     blue; the figure reads "**18** of 25 jobs".
+  - **Meter with a late part** (owner, 9 Dec: "completed orders/total mainly, maybe with a
+    secondary amber fill for late"): done in blue, then the late ones in Signal Amber, then
+    the rest of the track, each piece square-ended with 2px of the tile between them and the
+    track's ends rounded. The figure adds "· **4** late" in amber text, so the amber always sits
+    on the word late (The Amber Rule). Blue and amber checked against both tiles: colour-blind
+    separation ΔE 30 or more, and 3:1 or more against the tile.
+  - **Meter under the chart** (the board's tile, 9 Dec): a card may send one meter as well as
+    its chart. It sits 12px under the chart's labels with no second rule, so the two read as one
+    figure.
   Any other value is read by pointing (the column lifts, or a 1px Strong Rule crosshair and a
   dot follow), by a tap, or by the arrow keys once the chart has focus; the figure says it. A
   screen reader is given every value. Nothing moves as it is drawn. A click with a mouse still

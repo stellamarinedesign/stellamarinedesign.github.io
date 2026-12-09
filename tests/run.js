@@ -896,10 +896,11 @@ export async function run() {
     const got = (state, n = 0) => ({ state, card: { items: Array.from({ length: n }, () => ({})) } });
     expect([roomOf(got('ready', 3)), roomOf(got('ready')), roomOf(got('none'))], [3, 0, NO_CARD]);
     expect(roomOf(got('failed')), null, 'a card that failed forgets nothing');
-    expect(tidyRooms({ a: 3, b: 0, c: NO_CARD, d: 6, h: 7, e: -2, f: '3', g: 1.5 }), { a: 3, b: 0, c: NO_CARD, d: 6 });
+    expect(tidyRooms({ a: 3, b: 0, c: NO_CARD, d: 7, h: 8, e: -2, f: '3', g: 1.5 }), { a: 3, b: 0, c: NO_CARD, d: 7 });
     // A chart and a row of buttons take room too: a bar or line chart two lines, a meter and the buttons one each.
     const full = { items: [{}, {}, {}], chart: { kind: 'bars' }, actions: [{}] };
-    expect(roomOf({ state: 'ready', card: full }), 6, 'the most a card can take');
+    expect(roomOf({ state: 'ready', card: full }), 6);
+    expect(roomOf({ state: 'ready', card: { ...full, meter: { kind: 'meter' } } }), 7, 'the most a card can take: a meter under the chart is one more');
     expect(roomOf({ state: 'ready', card: { items: [], chart: { kind: 'meter' }, actions: [] } }), 1);
     for (const bad of [null, 'x', 7, [], undefined]) expect(tidyRooms(bad), {});
     expect([roomFor({ a: 0 }, 'a'), roomFor({ a: NO_CARD }, 'a'), roomFor({}, 'a')], [0, NO_CARD, 1]);
@@ -940,7 +941,7 @@ export async function run() {
     expect(card.items.map((i) => i.title), ['One', 'Two', 'Three'], 'three lines at most, and only real ones');
     expect(card.items[0], { title: 'One', sub: 'A', when: '2 h', href: '/material-ordering/', late: true, panel: false });
     expect(card.items[1].href, null);
-    expect(normaliseCard({ title: 'x', count: 0, items: 'no' }), { title: 'x', count: null, items: [], href: null, empty: '', cleared: false, actions: [], chart: null });
+    expect(normaliseCard({ title: 'x', count: 0, items: 'no' }), { title: 'x', count: null, items: [], href: null, empty: '', cleared: false, actions: [], chart: null, meter: null });
     for (const bad of [null, undefined, 'text', 7]) expect(normaliseCard(bad), null);
   });
   await test('a card\'s buttons: a label and a page on this site each, two at most', () => {
@@ -975,6 +976,22 @@ export async function run() {
     expect(normaliseChart({ kind: 'meter', value: 3, total: 0 }), null, 'a meter needs a whole');
     expect(normaliseChart({ kind: 'meter', value: Infinity, total: 4 }), null);
     for (const bad of [null, 'x', { kind: 'pie', value: 1 }, { kind: 'bars' }]) expect(normaliseChart(bad), null);
+  });
+  await test('a meter may say how many are late, and a card may send one under its chart', () => {
+    expect(normaliseChart({ kind: 'meter', title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 }),
+      { kind: 'meter', title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 });
+    for (const none of [0, -2, 'x', Infinity, null]) {
+      expect('late' in normaliseChart({ kind: 'meter', value: 3, total: 9, late: none }), false, `late ${String(none)}: a plain meter`);
+    }
+    const card = normaliseCard({
+      title: 'Next orders due', items: [],
+      chart: { kind: 'bars', bars: [{ label: 'Mon', value: 2 }, { label: 'Tue', value: 5 }] },
+      meter: { kind: 'bars', title: ' Done this week ', unit: 'orders', value: 38, total: 60, late: 4 },
+    });
+    expect(card.chart.kind, 'bars', 'the chart stands as it was');
+    expect(card.meter, { kind: 'meter', title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 }, 'a meter, whatever kind it claims');
+    expect(normaliseCard({ title: 'T', meter: { value: 1, total: 2 } }).meter, { kind: 'meter', title: '', unit: '', value: 1, total: 2 }, 'alone, without a chart');
+    for (const bad of [null, 'text', 7, [], { value: 3 }, { value: 3, total: 0 }]) expect(normaliseCard({ title: 'T', meter: bad }).meter, null);
   });
   await test('a card that fails, hangs or has nothing costs only its own tile', async () => {
     const tile = { id: 'p', joined: true, role: 'manager' };

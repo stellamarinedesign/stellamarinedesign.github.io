@@ -453,10 +453,12 @@ export const DEMO_CARDS = {
       { title: 'P90017 · Example 70', sub: 'Tender launcher', when: 'Fri 27 Nov', href: '/Production-Scheduling/' },
     ],
     chart: {
-      kind: 'line', title: 'Jobs due by week', unit: 'jobs',
-      points: [['30 Nov', 9, true], ['7 Dec', 12], ['14 Dec', 7], ['21 Dec', 4], ['28 Dec', 1], ['4 Jan', 6], ['11 Jan', 10], ['18 Jan', 8]]
-        .map(([label, value, now]) => ({ label, value, now })),
+      kind: 'bars', title: 'Orders due this week', unit: 'orders',
+      bars: [['Mon', 9], ['Tue', 14], ['Wed', 12], ['Thu', 6], ['Fri', 4]]
+        .map(([label, value], i) => ({ label, value, now: i === 2 })),
     },
+    // Under the bars: done out of the week's, and how many of the rest are late.
+    meter: { title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 },
     actions: [
       { label: 'Import', href: `/lab/app.html?app=${BOARD}&job=import`, panel: true },
       { label: 'Print board', href: `/lab/app.html?app=${BOARD}&job=print`, panel: true },
@@ -502,6 +504,11 @@ export const DEMO_CARDS = {
       { title: 'Davit base plate, drawings', sub: 'In progress', when: 'Fri 20 Nov', href: '/design-scheduling/' },
       { title: 'Tender launcher, 3D model', sub: 'Not started', when: 'Wed 25 Nov', href: '/design-scheduling/' },
     ],
+    chart: {
+      kind: 'line', title: 'Tasks due by week', unit: 'tasks',
+      points: [['30 Nov', 9, true], ['7 Dec', 12], ['14 Dec', 7], ['21 Dec', 4], ['28 Dec', 1], ['4 Jan', 6], ['11 Jan', 10], ['18 Jan', 8]]
+        .map(([label, value, now]) => ({ label, value, now })),
+    },
   }),
   [DRAWINGS]: async () => { await wait(300); throw new Error('The drawings card could not be read.'); },
 };

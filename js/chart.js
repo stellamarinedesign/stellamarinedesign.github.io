@@ -5,9 +5,11 @@
 //   bars   a short run of counts       orders per day this week
 //   line   a longer run of counts      jobs due, week by week
 //   meter  one count against a whole   jobs done of this week's
+//          (and how many of the rest are late, in amber, when it says)
 //
 // HOW IT IS DRAWN (the family's chart rules):
-//   - one colour for the data (--chart); text never wears it
+//   - one colour for the data (--chart); text never wears it. The one other is
+//     a meter's late part, in the family's amber, beside the words "4 late"
 //   - columns 24px wide at most, rounded at the top only, from one baseline
 //   - a 2px line over a faint wash, its marked point a dot ringed in the
 //     tile's own colour
@@ -43,12 +45,27 @@ export function drawChart(c, { open = null } = {}) {
 
   if (c.kind === 'meter') {
     const share = Math.min(1, c.value / c.total);
-    fig.replaceChildren(el('b', {}, num(c.value)), ` of ${said(c.total, c.unit)}`);
-    node.append(el('div', {
-      class: 'c-track', role: 'meter', 'aria-label': c.title || 'Progress',
+    // How many of the rest are late: amber, straight after the done part, never past the whole.
+    const late = c.late ? Math.min(1 - share, c.late / c.total) : 0;
+    const pc = (f) => ({ width: `${(f * 100).toFixed(2)}%` });
+    fig.replaceChildren(el('b', {}, num(c.value)), ` of ${said(c.total, c.unit)}`,
+      ...(c.late ? [' · ', el('span', { class: 'c-late' }, el('b', {}, num(c.late)), ' late')] : []));
+    const track = el('div', {
+      class: `c-track${late ? ' has-late' : ''}`, role: 'meter', 'aria-label': c.title || 'Progress',
       'aria-valuemin': '0', 'aria-valuemax': String(c.total), 'aria-valuenow': String(Math.min(c.value, c.total)),
-      'aria-valuetext': `${num(c.value)} of ${said(c.total, c.unit)}`,
-    }, el('i', { class: 'c-fill', style: { width: `${(share * 100).toFixed(2)}%` } })));
+      'aria-valuetext': `${num(c.value)} of ${said(c.total, c.unit)}${c.late ? `, ${num(c.late)} late` : ''}`,
+    });
+    // With a late part the track is three pieces, each its own colour, 2px of
+    // the tile between them; a piece with nothing in it is left out.
+    if (late) {
+      const rest = 1 - share - late;
+      track.append(...[
+        share > 0 ? el('i', { class: 'c-fill', style: pc(share) }) : null,
+        el('i', { class: 'c-fill c-late-fill', style: pc(late) }),
+        rest > 0.0001 ? el('i', { class: 'c-rest', style: pc(rest) }) : null,
+      ].filter(Boolean));
+    } else track.append(el('i', { class: 'c-fill', style: pc(share) }));
+    node.append(track);
     return node;
   }
 

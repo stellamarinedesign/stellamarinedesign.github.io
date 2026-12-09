@@ -396,6 +396,16 @@ a.line:hover { background: var(--bg); }
 .c-meter .c-head { margin-bottom: 10px; }
 .c-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--chart) 24%, var(--surface)); overflow: hidden; }
 .c-fill { display: block; height: 100%; border-radius: inherit; background: var(--chart); }
+/* With a late part: done, late and the rest as three pieces, 2px of the tile
+   between them, the ends rounded by the track. Amber means late, and the
+   figure says it in words ("4 late"). */
+.c-track.has-late { display: flex; gap: 2px; background: none; }
+.c-track.has-late i { flex: 0 1 auto; min-width: 0; height: 100%; border-radius: 0; }
+.c-late-fill { background: var(--amber); }
+.c-rest { background: color-mix(in srgb, var(--chart) 24%, var(--surface)); }
+.c-late, .c-fig .c-late b { color: var(--amber-text); }
+/* A meter under the chart belongs to it: no second rule. */
+.chart + .chart { border-top: 0; padding-top: 0; }
 
 /* ── Where the hub opens (#/edit) ─────────────────────────────────── */
 .start-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-4); padding: 12px 14px;

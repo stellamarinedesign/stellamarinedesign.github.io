@@ -42,6 +42,17 @@
 // written beside the chart's title. A chart should answer a question someone
 // asks ("are we behind this week?"), not decorate the tile.
 //
+// A METER may also carry `late`: how many of the rest are late. It is drawn
+// in amber straight after the done part, and said beside the title ("38 of
+// 60 orders · 4 late"). Done and late together are at most the whole; with
+// none late it is the plain meter. (Hub 2026-12-09.2.)
+//
+// A METER UNDER THE CHART (`meter`, hub 2026-12-09.2): a card may send one
+// as well as its chart, drawn under it, or on its own without one:
+//   meter: { title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 }
+// The same rules as the meter kind, with no `kind`. A hub older than this
+// one leaves it out, so a card may send it before the hub draws it.
+//
 // `db` and `fs` are Firestore Lite (js/firebase.js): fs.getDoc, fs.getDocs,
 // fs.query, fs.where, fs.limit and so on. A card returns DATA ONLY, never
 // markup, and returns null when this person has nothing to see (a floor login
@@ -103,10 +114,15 @@ export function normaliseChart(raw) {
   if (raw.kind === 'meter') {
     const value = amount(raw.value);
     const total = amount(raw.total);
-    return value !== null && total ? { kind: 'meter', ...head, value, total } : null;
+    const late = amount(raw.late);
+    if (value === null || !total) return null;
+    return { kind: 'meter', ...head, value, total, ...(late ? { late } : {}) };
   }
   return null;
 }
+
+/** A card's meter under its chart (`meter`): the meter kind without its `kind`. null if there is none. */
+const normaliseMeter = (raw) => (raw && typeof raw === 'object' && !Array.isArray(raw) ? normaliseChart({ ...raw, kind: 'meter' }) : null);
 
 /** What a card returned, made safe to draw: strings trimmed, three lines at most, links kept on this site. */
 export function normaliseCard(raw) {
@@ -121,7 +137,7 @@ export function normaliseCard(raw) {
   const count = Number.isFinite(raw.count) && raw.count > 0 ? Math.min(Math.floor(raw.count), 999) : null;
   return {
     title: text(raw.title, 40), count, items, href: sitePath(raw.href), empty: text(raw.empty, 80), cleared: raw.cleared === true,
-    actions: normaliseActions(raw.actions), chart: normaliseChart(raw.chart),
+    actions: normaliseActions(raw.actions), chart: normaliseChart(raw.chart), meter: normaliseMeter(raw.meter),
   };
 }
 
@@ -135,8 +151,9 @@ export const NO_CARD = -1;
 const CLEARED_ROOM = 2;
 // A bar or line chart is about two lines tall; a meter, and a row of buttons, one each.
 const CHART_ROOM = { bars: 2, line: 2, meter: 1 };
+const METER_ROOM = 1;
 const ACTIONS_ROOM = 1;
-export const MAX_ROOM = MAX_ITEMS + 2 + ACTIONS_ROOM;
+export const MAX_ROOM = MAX_ITEMS + 2 + METER_ROOM + ACTIONS_ROOM;
 
 /** What to remember of a load. null: it failed, so what was remembered stands. */
 export function roomOf(got) {
@@ -146,6 +163,7 @@ export function roomOf(got) {
   const { card } = got;
   return (card.items.length || (card.cleared ? CLEARED_ROOM : 0))
     + (card.chart ? CHART_ROOM[card.chart.kind] : 0)
+    + (card.meter ? METER_ROOM : 0)
     + (card.actions?.length ? ACTIONS_ROOM : 0);
 }
 
