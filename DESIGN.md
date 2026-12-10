@@ -577,7 +577,7 @@ cut is a rule.
 ### Hierarchy
 
 - **Header title** (Friz 700, 19px, 1.25, uppercase with 0.1em tracking in the dark theme): the
-  hub's name in the header bar, and over the sign-in form. In Workshop both are set as
+  hub's name in the header bar, and the heading over the sign-in form. In Workshop both are set as
   written, without capitals, with 0.02em tracking.
 - **Headline** (Friz 700, 19px, 1.25): an app's name on its tile, a page heading, the heading
   of a no-access card, the heading of an error.
@@ -1051,13 +1051,15 @@ Drawn by the shared core inside the other apps' pages, on its own copy of the to
 core's copy). The core reads the host page's theme each time it draws and wears it.
 
 - **Sign-in screen:** the whole window in the ground colour, with one centred column at most
-  352px wide and 16px between its parts. The Stella mark, then the hub's name in header-title
-  type, centred. Then the form, 12px between its parts: Email and Password under uppercase
+  352px wide and 16px between its parts. The Stella mark, then the heading in header-title type,
+  centred: "Sign in to <app>" on an app's page, "Sign in" on the hub page, and never the hub's
+  name (Pete, 11 Dec: it is everyone's sign-in, and some people only ever meet it on their one
+  app, with no hub to go to). Then the form, 12px between its parts: Email and Password under uppercase
   labels (the password with its Show button), the error line, a primary Sign in button the full
   width of the column, a quiet text link in Muted Ash meta, "Notify the admin" (an email to the
   admin, written in the person's own mail app; no reset link since 27 Nov: the hub sends no
   reset emails), and a note line in Muted Ash meta. A refused sign-in says "Wrong email or
-  password. If the password is right, your hub login may not be set up yet: notify the admin."
+  password. If the password is right, your login may not be set up yet: notify the admin."
   The no-access and relink cards carry the same link under their buttons. It is an ordinary form with a username and a current-password field,
   which is what password managers and the iPad keychain look for.
 - **No-access cards:** the same ground and column with centred text: the mark, a heading in

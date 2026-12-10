@@ -199,7 +199,7 @@ async function boot() {
   }
 
   try {
-    await Hub.signIn({ title: HUB_NAME });
+    await Hub.signIn();                // "Sign in": the screen names no hub (11 Dec)
     state.impl = await Hub._impl();
     state.me = Hub.me();
     state.backend = await makeBackend(state.impl);

@@ -548,10 +548,15 @@ export function createImpl() {
       // mail scanner can use the link up before the person opens it. A lost
       // password goes through the admin (Accounts, Make login again).
       const notify = notifyLink({ email: () => email.value, title });
-      const place = h('h2', { class: 'shub-place' }, '');
+      // THE HEADING NAMES THE APP, NOT THE HUB (Pete, 11 Dec): this is everyone's
+      // sign-in, and some people only ever meet it on their one app and have no
+      // hub to go to. On the hub page itself (no title, or the hub's own name
+      // from a hub page older than this core) it is just "Sign in".
+      const plain = !title || title === 'this app';
+      const place = h('h2', { class: 'shub-place', id: 'shub-signin-title' }, plain ? 'Sign in' : `Sign in to ${title}`);
       const form = h('form', { class: 'shub-form', novalidate: true },
         field('Email', email, 'shub-email'), field('Password', pw.wrap, 'shub-pass'), err, go, notify, demoNote);
-      const screen = h('div', { class: 'shub-screen', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sign in' },
+      const screen = h('div', { class: 'shub-screen', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'shub-signin-title' },
         h('div', { class: 'shub-col' }, mark(), place, form));
 
       const fail = (message, at) => {
@@ -577,7 +582,7 @@ export function createImpl() {
             await p.signOut().catch(() => {});
             pw.input.value = '';
             busy(false);
-            return fail('That login is not set up in the hub yet: notify the admin.', email);
+            return fail('That login is not set up yet: notify the admin.', email);
           }
           done = true;                 // the screen stays, busy, until the app is in or a card replaces it
           resolve(member);
@@ -586,12 +591,13 @@ export function createImpl() {
           const words = say(e2);
           // With no login in the hub at all, Firebase answers exactly as for a
           // wrong password and will not say which, so the words cover both.
-          fail(words === WRONG ? `${WRONG} If the password is right, your hub login may not be set up yet: notify the admin.` : words, pw.input);
+          // "Your login", not "your hub login": not everyone here knows the hub.
+          fail(words === WRONG ? `${WRONG} If the password is right, your login may not be set up yet: notify the admin.` : words, pw.input);
         }
       });
 
       showScreen(screen);
-      registry().then((reg) => { place.textContent = reg.HUB_NAME; }).catch(() => {});
+      registry().then((reg) => { if (title === reg.HUB_NAME) place.textContent = 'Sign in'; }).catch(() => {});
       provider().then((p) => {
         if (!p.demo || done) return;
         demoNote.textContent = 'Demo. Sign in as alex@example.test, password demo.';
