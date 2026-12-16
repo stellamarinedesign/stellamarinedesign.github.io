@@ -155,6 +155,20 @@ export async function run() {
       { list: 'floor', op: 'remove', email: 'a@x.test' },
     ]);
   });
+  await test('the board\'s sales role: its own list, in the board\'s order, and missing from older documents', () => {
+    // Board 2026-12-16.1: tester, manager, engineer, sales, floor.
+    expect(A.roleOf(board, { sales: ['a@x.test'], floor: ['a@x.test'] }, 'a@x.test'), 'sales');
+    expect(A.roleOf(board, { managers: ['a@x.test'], sales: ['a@x.test'] }, 'a@x.test'), 'manager');
+    expect(A.roleOf(board, { engineers: ['a@x.test'], sales: ['a@x.test'] }, 'a@x.test'), 'engineer');
+    // A document saved before the release has no sales list: an empty one, and giving the role adds it.
+    const old = { managers: ['boss@x.test'], engineers: [], floor: ['a@x.test'], testers: [] };
+    expect(A.normalise(board, old).lists.sales, []);
+    const ops = A.roleOps(board, old, 'a@x.test', 'sales');
+    expect(ops, [{ list: 'floor', op: 'remove', email: 'a@x.test' }, { list: 'sales', op: 'add', email: 'a@x.test' }]);
+    expect(A.applyOps(old, ops).sales, ['a@x.test']);
+    // Parts, not Vessel codes.
+    expect(tilesFor({ [BOARD]: 'sales' }).find((t) => t.id === BOARD).pages.map((p) => p.title), ['Parts']);
+  });
   await test('an address stored with a capital is replaced by its tidy form', () => {
     const ops = A.roleOps(board, { floor: ['Pat@X.test'] }, 'pat@x.test', 'floor');
     expect(ops, [{ list: 'floor', op: 'remove', email: 'Pat@X.test' }, { list: 'floor', op: 'add', email: 'pat@x.test' }]);

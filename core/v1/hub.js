@@ -54,7 +54,7 @@
 //                (typing their old password for the app once) did not take
 //   unreachable  the hub could not be reached; `legacy` was called if given
 
-const BUILD = '2026-12-11.1';
+const BUILD = '2026-12-16.1';
 const CHANNEL = 'v1';
 const NOTE = 'stella.hub.session';
 const CHANNEL_KEY = 'stella.hub.channel';

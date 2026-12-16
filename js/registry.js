@@ -58,7 +58,8 @@ export const PROJECTS = {
       appId: '1:397159853236:web:23133f8085d3a17f2e3be1',
     },
     appCheck: null,
-    // Next orders due, for managers, testers and the floor (its 2026-11-27.5).
+    // Next orders due, for managers, testers, sales and the floor (its 2026-11-27.5;
+    // sales from its 2026-12-16.1, a manager's card without the Import and Print buttons).
     card: '/Production-Scheduling/js/hub-card.js',
     access: {
       doc: ['settings', 'access'],
@@ -67,8 +68,13 @@ export const PROJECTS = {
         { id: 'engineer', list: 'engineers', label: 'Engineer' },
         { id: 'floor', list: 'floor', label: 'Floor' },
         { id: 'tester', list: 'testers', label: 'Tester' },
+        // Sales (board 2026-12-16.1, its rules published 16 Dec): reads the whole
+        // board and the part list, changes nothing. Not on Vessel codes. A document
+        // saved before then has no `sales` list, read as an empty one.
+        { id: 'sales', list: 'sales', label: 'Sales' },
       ],
-      precedence: ['tester', 'manager', 'engineer', 'floor'],
+      // The board's own order for an address on two lists (its auth.js): the hub shows the same one.
+      precedence: ['tester', 'manager', 'engineer', 'sales', 'floor'],
       masters: 'masters',
       fallback: 'managers',
     },

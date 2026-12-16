@@ -204,14 +204,14 @@ const DRAWINGS = 'stella-workshop-drawings';
 export const DEMO_PASSWORD = 'demo';
 
 /**
- * Six invented people across the four apps, with one of every situation the
+ * Seven invented people across the four apps, with one of every situation the
  * Accounts screen has to show: linked with a role, linked with none, an old
  * login not yet taken over, an address on a list that has no login at all, an
  * app that has not joined, and an app whose roles the hub cannot edit.
  */
 export function demoWorld() {
   const w = makeWorld();
-  addProject(w, BOARD, { access: { managers: [], engineers: [], floor: [], testers: [], masters: [] } });
+  addProject(w, BOARD, { access: { managers: [], engineers: [], floor: [], testers: [], sales: [], masters: [] } });
   addProject(w, ORDERING, { access: { managers: [], engineers: [], floor: [], masters: [] } });
   addProject(w, ORDERING_TEST, { access: { managers: [], engineers: [], floor: [], masters: [] }, joined: false });
   addProject(w, DESIGN, { access: { leads: [], designers: [], contributors: [], managers: [], masters: [] } });
@@ -243,6 +243,7 @@ export function demoWorld() {
   person('Workshop floor', 'workshop@example.test', { [BOARD]: 'floor', [ORDERING]: 'floor', [DRAWINGS]: 'linked' });
   person('Jordan Park', 'jordan@example.test', {});
   person('Pat Quinn', 'pat@example.test', { [ORDERING]: 'linked' });
+  person('Dana Brooks', 'dana@example.test', { [BOARD]: 'sales' });
 
   // Pat is on the board's floor list with a login from before the hub, not yet taken over.
   w.apps[BOARD].access.floor.push('pat@example.test');
@@ -444,7 +445,8 @@ export const DEMO_COUNTS = {
 export const DEMO_CARDS = {
   // The stand-in app (lab/app.html) does each job in the demo: it says what it
   // stands for, and a button finishes it (Hub.done), which closes the panel.
-  [BOARD]: async () => ({
+  // Sales reads the board as a manager does, without the jobs (its 2026-12-16.1).
+  [BOARD]: async ({ role } = {}) => ({
     title: 'Next due',
     href: '/Production-Scheduling/',
     items: [
@@ -459,10 +461,10 @@ export const DEMO_CARDS = {
     },
     // Under the bars: done out of the week's, and how many of the rest are late.
     meter: { title: 'Done this week', unit: 'orders', value: 38, total: 60, late: 4 },
-    actions: [
+    ...(role === 'sales' ? {} : { actions: [
       { label: 'Import', href: `/lab/app.html?app=${BOARD}&job=import`, panel: true },
       { label: 'Print board', href: `/lab/app.html?app=${BOARD}&job=print`, panel: true },
-    ],
+    ] }),
   }),
   [ORDERING]: async ({ role }) => {
     await wait(1400);
